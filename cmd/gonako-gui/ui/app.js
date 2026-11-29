@@ -968,10 +968,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // --- デフォルトフォルダの設定 (#554) ---
+  // --- プロジェクトパス（デフォルトフォルダ）の設定 (#554) ---
   // ファイルを開く・保存するときの既定のフォルダ。未設定ならドキュメントフォルダ。
   const menuItemDefaultFolder = document.getElementById('menu-item-default-folder');
-  const menuItemDefaultFolderLabel = document.getElementById('menu-item-default-folder-label');
   // folder は設定値（未設定なら空）、effective は実際に使われるフォルダ。
   let defaultFolderState = { folder: '', effective: '' };
 
@@ -981,12 +980,6 @@ document.addEventListener('DOMContentLoaded', () => {
       effective: (state && state.effective) || '',
     };
     if (defaultFolderState.effective) defaultDirPath = defaultFolderState.effective;
-    const shown = defaultFolderState.folder || defaultFolderState.effective;
-    if (menuItemDefaultFolderLabel) {
-      menuItemDefaultFolderLabel.textContent = shown
-        ? `デフォルトフォルダー: ${pathBaseName(shown.replace(/[\\/]+$/, '')) || shown}`
-        : 'デフォルトフォルダー';
-    }
   }
 
   async function changeDefaultFolder(request) {
@@ -996,23 +989,22 @@ document.addEventListener('DOMContentLoaded', () => {
       showDefaultFolder(parseBoundJSON(raw));
       closeModal();
       await loadDirectory(defaultDirPath);
-      setStatus(`デフォルトフォルダーを「${defaultDirPath}」に変更しました`);
+      setStatus(`プロジェクトパスを「${defaultDirPath}」に変更しました`);
     } catch (err) {
-      setStatus(`デフォルトフォルダーの変更エラー: ${err.message || err}`);
+      setStatus(`プロジェクトパスの変更エラー: ${err.message || err}`);
       await showAlertDialog('変更できません', `${err.message || err}`);
     }
   }
 
   function openDefaultFolderModal() {
     closeHamburger();
-    modalTitle.textContent = 'デフォルトフォルダー';
+    modalTitle.textContent = 'プロジェクトパスを変更';
     modalBody.innerHTML = `
       <p style="font-size:12px;line-height:1.6;margin-bottom:8px;">ファイルを開く・保存するときの既定のフォルダーです。</p>
       <p id="default-folder-path" style="font-size:12px;word-break:break-all;margin-bottom:12px;"></p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
-        <button type="button" id="default-folder-choose" class="btn btn-secondary">フォルダーを選ぶ</button>
-        <button type="button" id="default-folder-reset" class="btn btn-secondary">ドキュメントフォルダーに戻す</button>
-        <button type="button" id="default-folder-close" class="btn btn-secondary">閉じる</button>
+        <button type="button" id="default-folder-choose" class="btn btn-secondary">任意フォルダを指定</button>
+        <button type="button" id="default-folder-reset" class="btn btn-secondary">ドキュメントを指定</button>
       </div>
     `;
     document.getElementById('default-folder-path').textContent = defaultFolderState.effective || defaultDirPath;
@@ -1023,7 +1015,6 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('default-folder-reset').addEventListener('click', () => {
       changeDefaultFolder(() => window.setEditorDefaultFolder(''));
     });
-    document.getElementById('default-folder-close').addEventListener('click', closeModal);
     modalOverlay.style.display = 'flex';
   }
 

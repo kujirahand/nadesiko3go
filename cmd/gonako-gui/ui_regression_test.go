@@ -34,8 +34,9 @@ func TestEditorUsesClipboardBridgeWithoutBrowserClipboard(t *testing.T) {
 }
 
 func TestEditorDefaultFolderUIIsWired(t *testing.T) {
-	if !strings.Contains(readUIAsset(t, "index.html"), "menu-item-default-folder") {
-		t.Fatal("index.html にデフォルトフォルダのメニュー項目がありません")
+	if html := readUIAsset(t, "index.html"); !strings.Contains(html, "menu-item-default-folder") ||
+		!strings.Contains(html, "プロジェクトパスを変更") {
+		t.Fatal("index.html にプロジェクトパス変更のメニュー項目がありません")
 	}
 	app := readUIAsset(t, "app.js")
 	for _, required := range []string{
@@ -43,9 +44,20 @@ func TestEditorDefaultFolderUIIsWired(t *testing.T) {
 		"setEditorDefaultFolder",
 		"chooseEditorDefaultFolder",
 		"info.defaultDir",
+		"任意フォルダを指定",
+		"ドキュメントを指定",
 	} {
 		if !strings.Contains(app, required) {
 			t.Fatalf("app.js に %q がありません", required)
+		}
+	}
+	for _, removed := range []string{
+		"フォルダーを選ぶ",
+		"ドキュメントフォルダーに戻す",
+		"default-folder-close",
+	} {
+		if strings.Contains(app, removed) {
+			t.Fatalf("app.js に旧ダイアログ表記 %q が残っています", removed)
 		}
 	}
 }
