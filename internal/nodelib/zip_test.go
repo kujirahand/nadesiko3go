@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"syscall"
 	"testing"
@@ -534,4 +535,148 @@ func TestZipRoundTrip(t *testing.T) {
 			t.Errorf("%s = %q, want %q (err=%v)", name, got, want, err)
 		}
 	}
+}
+
+// zipEntryNames はZIP内のエントリ名一覧を返す。
+func zipEntryNames(t *testing.T, path string) []string {
+	t.Helper()
+	r, err := zip.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	names := make([]string, 0, len(r.File))
+	for _, f := range r.File {
+		names = append(names, f.Name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func writeTextFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertZipEntries(t *testing.T, zipPath string, want []string) {
+	t.Helper()
+	got := zipEntryNames(t, zipPath)
+	sort.Strings(want)
+	if len(got) != len(want) {
+		t.Fatalf("エントリ数が違います: got=%v want=%v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("エントリが違います: got=%v want=%v", got, want)
+		}
+	}
+}
+
+// Issue #563: ワイルドカードでマッチしたファイルとフォルダ（再帰）を圧縮できる。
+func TestCreateZipWildcard(t *testing.T) {
+	dir := t.TempDir()
+	writeTextFile(t, filepath.Join(dir, "a.txt"), "A")
+	writeTextFile(t, filepath.Join(dir, "b.log"), "B")
+	writeTextFile(t, filepath.Join(dir, "sub", "c.txt"), "C")
+	dst := filepath.Join(t.TempDir(), "out.zip")
+
+	if err := createZipFromSources([]string{filepath.Join(dir, "*")}, dst); err != nil {
+		t.Fatal(err)
+	}
+	assertZipEntries(t, dst, []string{"a.txt", "b.log", "sub/", "sub/c.txt"})
+}
+
+// Issue #563: ワイルドカードにマッチしなければエラーにする。
+func TestCreateZipWildcardNoMatch(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(t.TempDir(), "out.zip")
+	err := createZipFromSources([]string{filepath.Join(dir, "*.xyz")}, dst)
+	if err == nil {
+		t.Fatal("マッチなしで成功を返しました")
+	}
+	if !strings.Contains(err.Error(), "*.xyz") {
+		t.Fatalf("エラーに対象パターンが含まれていません: %v", err)
+	}
+}
+
+// Issue #563: 複数ファイルの配列は共通フォルダからの相対パスで格納する。
+func TestCreateZipArrayCommonBase(t *testing.T) {
+	root := t.TempDir()
+	f1 := filepath.Join(root, "b", "f1.txt")
+	f2 := filepath.Join(root, "c", "f2.txt")
+	writeTextFile(t, f1, "1")
+	writeTextFile(t, f2, "2")
+	dst := filepath.Join(t.TempDir(), "out.zip")
+
+	if err := createZipFromSources([]string{f1, f2}, dst); err != nil {
+		t.Fatal(err)
+	}
+	assertZipEntries(t, dst, []string{"b/f1.txt", "c/f2.txt"})
+}
+
+// Issue #563: 配列にフォルダとファイルを混ぜられる（フォルダは再帰）。
+func TestCreateZipArrayDirAndFile(t *testing.T) {
+	root := t.TempDir()
+	writeTextFile(t, filepath.Join(root, "d", "in.txt"), "in")
+	writeTextFile(t, filepath.Join(root, "top.txt"), "top")
+	dst := filepath.Join(t.TempDir(), "out.zip")
+
+	if err := createZipFromSources([]string{filepath.Join(root, "d"), filepath.Join(root, "top.txt")}, dst); err != nil {
+		t.Fatal(err)
+	}
+	assertZipEntries(t, dst, []string{"d/", "d/in.txt", "top.txt"})
+}
+
+// Issue #563: ワイルドカードにマッチした既存の出力ZIP自身は黙って除外する。
+func TestCreateZipWildcardExcludesDestination(t *testing.T) {
+	dir := t.TempDir()
+	writeTextFile(t, filepath.Join(dir, "a.txt"), "A")
+	dst := filepath.Join(dir, "backup.zip")
+	// 1回目で dst が作られ、2回目のワイルドカードに dst 自身がマッチする状況を作る。
+	if err := createZipFromSources([]string{filepath.Join(dir, "*")}, dst); err != nil {
+		t.Fatal(err)
+	}
+	if err := createZipFromSources([]string{filepath.Join(dir, "*")}, dst); err != nil {
+		t.Fatal(err)
+	}
+	assertZipEntries(t, dst, []string{"a.txt"})
+}
+
+// Issue #563: 重複した対象は1回だけ格納する。
+func TestCreateZipDuplicateSources(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "a.txt")
+	writeTextFile(t, f, "A")
+	dst := filepath.Join(t.TempDir(), "out.zip")
+	if err := createZipFromSources([]string{f, f}, dst); err != nil {
+		t.Fatal(err)
+	}
+	assertZipEntries(t, dst, []string{"a.txt"})
+}
+
+// Issue #563: 配列でも圧縮先が対象フォルダの内側ならエラーにする。
+func TestCreateZipArrayDestInsideDir(t *testing.T) {
+	root := t.TempDir()
+	writeTextFile(t, filepath.Join(root, "d", "in.txt"), "in")
+	writeTextFile(t, filepath.Join(root, "top.txt"), "top")
+	dst := filepath.Join(root, "d", "out.zip")
+	if err := createZipFromSources([]string{filepath.Join(root, "d"), filepath.Join(root, "top.txt")}, dst); err == nil {
+		t.Fatal("対象フォルダ内側への圧縮が成功を返しました")
+	}
+}
+
+// Issue #563: フォルダとその中身が重なって指定されてもエントリは二重登録しない。
+func TestCreateZipOverlappingSources(t *testing.T) {
+	root := t.TempDir()
+	writeTextFile(t, filepath.Join(root, "d", "in.txt"), "in")
+	dst := filepath.Join(t.TempDir(), "out.zip")
+	if err := createZipFromSources([]string{filepath.Join(root, "d"), filepath.Join(root, "d", "in.txt")}, dst); err != nil {
+		t.Fatal(err)
+	}
+	assertZipEntries(t, dst, []string{"d/", "d/in.txt"})
 }

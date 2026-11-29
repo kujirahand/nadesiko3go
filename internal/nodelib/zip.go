@@ -52,12 +52,7 @@ func zipCommands(m map[string]command) {
 	m["圧縮"] = command{ // @ファイルまたはフォルダAをZIP形式でBへ圧縮する(Go標準のarchive/zipで処理するため外部ツールは不要) // @あっしゅく
 		josi: [][]string{{"を", "から"}, {"へ", "に", "で"}},
 		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
-			src := str(a, 0)
-			dst := str(a, 1)
-			if dst == "" {
-				dst = src + ".zip"
-			}
-			if err := createZip(src, dst); err != nil {
+			if err := createZipFromValue(argAt(a, 0), str(a, 1)); err != nil {
 				return value.Bool(false), err
 			}
 			return value.Bool(true), nil
@@ -91,12 +86,7 @@ func zipCommands(m map[string]command) {
 	m["圧縮時"] = command{
 		josi: [][]string{{"で", "の"}, {"を", "から"}, {"に", "へ"}},
 		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
-			src := str(a, 1)
-			dst := str(a, 2)
-			if dst == "" {
-				dst = src + ".zip"
-			}
-			if err := createZip(src, dst); err != nil {
+			if err := createZipFromValue(argAt(a, 1), str(a, 2)); err != nil {
 				return value.Bool(false), err
 			}
 			ctx.SetSysVar("対象", value.Bool(true))
@@ -128,25 +118,197 @@ func zipCommands(m map[string]command) {
 }
 
 func createZip(src, dst string) error {
-	srcInfo, err := os.Stat(src)
+	if dst == "" {
+		dst = src + ".zip"
+	}
+	return createZipFromSources([]string{src}, dst)
+}
+
+// createZipFromValue は圧縮元の文字列または配列を処理する。
+func createZipFromValue(src value.Value, dst string) error {
+	if arr, ok := src.Array(); ok {
+		srcs := make([]string, 0, arr.Len())
+		for i := 0; i < arr.Len(); i++ {
+			srcs = append(srcs, value.ToString(arr.Get(i)))
+		}
+		return createZipFromSources(srcs, dst)
+	}
+	srcPath := str([]value.Value{src}, 0)
+	if dst == "" && !hasGlobMeta(srcPath) {
+		dst = srcPath + ".zip"
+	}
+	return createZipFromSources([]string{srcPath}, dst)
+}
+
+type zipEntrySource struct {
+	path     string
+	info     os.FileInfo
+	skipPath string
+}
+
+// createZipFromSources は複数のファイル、フォルダ、ワイルドカードをZIPへ圧縮する。
+func createZipFromSources(srcs []string, dst string) error {
+	items, flexible, err := expandZipSources(srcs)
 	if err != nil {
 		return err
 	}
-	// 出力が入力と同じ実体だと、os.Createの切り詰めで元データが消える (#189)
-	if dstInfo, err := os.Stat(dst); err == nil && os.SameFile(srcInfo, dstInfo) {
-		return fmt.Errorf("圧縮先が圧縮元と同一です: %s", dst)
-	}
-	// 出力が入力フォルダの内側だと、作成中のZIP自身を梱包してしまうため拒否する
-	if srcInfo.IsDir() && pathInside(src, dst) {
-		return fmt.Errorf("圧縮先が圧縮元フォルダと同一またはその内側です: %s", dst)
+	if len(items) == 0 {
+		return errors.New("圧縮対象が見つかりません")
 	}
 
+	commonBase := zipCommonBase(items)
+	if dst == "" {
+		switch {
+		case len(srcs) == 1 && hasGlobMeta(srcs[0]):
+			dst = zipGlobDefaultDestination(srcs[0])
+		case len(srcs) == 1:
+			dst = srcs[0] + ".zip"
+		case commonBase != "":
+			dst = commonBase + ".zip"
+		default:
+			return errors.New("圧縮先を指定してください")
+		}
+	}
+
+	dstInfo, dstExistsErr := os.Stat(dst)
+	dstExists := dstExistsErr == nil
+	if dstExistsErr != nil && !errors.Is(dstExistsErr, os.ErrNotExist) {
+		return dstExistsErr
+	}
+
+	filtered := items[:0]
+	for _, item := range items {
+		if dstExists && os.SameFile(item.info, dstInfo) {
+			if flexible {
+				continue
+			}
+			return fmt.Errorf("圧縮先が圧縮元と同一です: %s", dst)
+		}
+		if item.info.IsDir() && pathInside(item.path, dst) {
+			return fmt.Errorf("圧縮先が圧縮元フォルダと同一またはその内側です: %s", dst)
+		}
+		filtered = append(filtered, item)
+	}
+	items = filtered
+	if len(items) == 0 {
+		return errors.New("圧縮対象が見つかりません")
+	}
+
+	skipPath := resolveExisting(dst)
+	for i := range items {
+		items[i].skipPath = skipPath
+	}
 	zipFile, err := os.Create(dst)
 	if err != nil {
 		return err
 	}
+	return writeZipEntries(items, zipFile)
+}
 
-	return writeZip(src, srcInfo, zipFile)
+func expandZipSources(srcs []string) ([]zipEntrySource, bool, error) {
+	items := make([]zipEntrySource, 0, len(srcs))
+	seen := make(map[string]struct{})
+	flexible := len(srcs) > 1
+	for _, src := range srcs {
+		paths := []string{src}
+		if hasGlobMeta(src) {
+			flexible = true
+			matches, err := filepath.Glob(src)
+			if err != nil {
+				return nil, false, err
+			}
+			if len(matches) == 0 {
+				return nil, false, fmt.Errorf("圧縮対象が見つかりません: %s", src)
+			}
+			paths = matches
+		}
+		for _, path := range paths {
+			info, err := os.Stat(path)
+			if err != nil {
+				return nil, false, err
+			}
+			abs, err := filepath.Abs(path)
+			if err != nil {
+				return nil, false, err
+			}
+			abs = filepath.Clean(abs)
+			if _, ok := seen[abs]; ok {
+				continue
+			}
+			seen[abs] = struct{}{}
+			items = append(items, zipEntrySource{path: abs, info: info})
+		}
+	}
+	return items, flexible, nil
+}
+
+func hasGlobMeta(path string) bool {
+	return strings.ContainsAny(path, "*?[")
+}
+
+func zipGlobDefaultDestination(pattern string) string {
+	index := strings.IndexAny(pattern, "*?[")
+	prefix := pattern[:index]
+	prefix = strings.TrimRight(prefix, string(os.PathSeparator)+"/\\")
+	if prefix == "" || prefix == "." {
+		// 「*.txt」のようにフォルダ名が得られない場合は汎用の名前を使う。
+		return "archive.zip"
+	}
+	if filepath.Ext(prefix) != "" {
+		prefix = filepath.Dir(prefix)
+	}
+	return prefix + ".zip"
+}
+
+// zipCommonBase は各対象の親フォルダの最長共通パスを返す。
+func zipCommonBase(items []zipEntrySource) string {
+	if len(items) == 0 {
+		return ""
+	}
+	bases := make([]string, len(items))
+	for i, item := range items {
+		bases[i] = filepath.Dir(filepath.Clean(item.path))
+	}
+	common := bases[0]
+	for _, base := range bases[1:] {
+		common = zipPathPrefix(common, base)
+		if common == "" {
+			return ""
+		}
+	}
+	return common
+}
+
+// splitPathParts はパスを区切り文字で要素に分割する（空要素は除く）。
+func splitPathParts(s string) []string {
+	parts := strings.FieldsFunc(s, func(r rune) bool {
+		return r == '/' || r == os.PathSeparator
+	})
+	return parts
+}
+
+func zipPathPrefix(a, b string) string {
+	a = filepath.Clean(a)
+	b = filepath.Clean(b)
+	volume := filepath.VolumeName(a)
+	if !strings.EqualFold(volume, filepath.VolumeName(b)) {
+		return ""
+	}
+	aParts := splitPathParts(a[len(volume):])
+	bParts := splitPathParts(b[len(volume):])
+	n := len(aParts)
+	if len(bParts) < n {
+		n = len(bParts)
+	}
+	i := 0
+	for i < n && aParts[i] == bParts[i] {
+		i++
+	}
+	root := volume + string(os.PathSeparator)
+	if i == 0 {
+		return root
+	}
+	return filepath.Join(append([]string{root}, aParts[:i]...)...)
 }
 
 // writeZip は src を ZIP として out へ書き出す。
@@ -158,6 +320,11 @@ func createZip(src, dst string) error {
 // (VM は panic を回収して言語エラーにする) 両方とも必ず1回ずつ呼ばれる。
 // テストから close 失敗を注入できるよう、出力先は io.WriteCloser で受ける。
 func writeZip(src string, srcInfo os.FileInfo, out io.WriteCloser) (err error) {
+	return writeZipEntries([]zipEntrySource{{path: src, info: srcInfo}}, out)
+}
+
+// writeZipEntries は複数の対象をZIPとしてoutへ書き出す。
+func writeZipEntries(items []zipEntrySource, out io.WriteCloser) (err error) {
 	zw := zip.NewWriter(out)
 	defer func() {
 		err = errors.Join(err, out.Close())
@@ -166,57 +333,75 @@ func writeZip(src string, srcInfo os.FileInfo, out io.WriteCloser) (err error) {
 		err = errors.Join(err, zw.Close())
 	}()
 
-	var baseDir string
-	if srcInfo.IsDir() {
-		baseDir = filepath.Dir(filepath.Clean(src))
-	}
-
-	return filepath.Walk(src, func(path string, fi os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		header, err := zip.FileInfoHeader(fi)
-		if err != nil {
-			return err
-		}
-
-		if baseDir != "" {
-			rel, err := filepath.Rel(baseDir, path)
+	commonBase := zipCommonBase(items)
+	// フォルダとその中身のように対象同士が重なると同じエントリ名が
+	// 二重に登録されてしまうため、書き込み済みのエントリ名を記録して
+	// 2回目以降は丸ごと飛ばす (#563)。
+	written := make(map[string]struct{})
+	for _, item := range items {
+		item := item
+		err := filepath.Walk(item.path, func(path string, fi os.FileInfo, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if !fi.IsDir() && item.skipPath != "" && resolveExisting(path) == item.skipPath {
+				return nil
+			}
+			header, err := zip.FileInfoHeader(fi)
 			if err != nil {
 				return err
 			}
-			header.Name = filepath.ToSlash(rel)
-		} else {
-			header.Name = filepath.Base(path)
-		}
 
-		if fi.IsDir() {
-			if header.Name == "." {
+			base := commonBase
+			if base == "" {
+				base = filepath.Dir(filepath.Clean(item.path))
+			}
+			rel, err := filepath.Rel(base, path)
+			if err != nil {
+				base = filepath.Dir(filepath.Clean(item.path))
+				rel, err = filepath.Rel(base, path)
+				if err != nil {
+					return err
+				}
+			}
+			header.Name = filepath.ToSlash(rel)
+			if fi.IsDir() {
+				if header.Name == "." {
+					return nil
+				}
+				header.Name += "/"
+			} else {
+				header.Method = zip.Deflate
+			}
+
+			if _, ok := written[header.Name]; ok {
+				if fi.IsDir() {
+					return filepath.SkipDir
+				}
 				return nil
 			}
-			header.Name += "/"
-		} else {
-			header.Method = zip.Deflate
-		}
+			written[header.Name] = struct{}{}
 
-		w, err := zw.CreateHeader(header)
+			w, err := zw.CreateHeader(header)
+			if err != nil {
+				return err
+			}
+			if fi.IsDir() {
+				return nil
+			}
+			file, err := os.Open(path)
+			if err != nil {
+				return err
+			}
+			_, copyErr := io.Copy(w, file)
+			closeErr := file.Close()
+			return errors.Join(copyErr, closeErr)
+		})
 		if err != nil {
 			return err
 		}
-
-		if fi.IsDir() {
-			return nil
-		}
-
-		file, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-
-		_, copyErr := io.Copy(w, file)
-		closeErr := file.Close()
-		return errors.Join(copyErr, closeErr)
-	})
+	}
+	return nil
 }
 
 func extractZip(src, destDir string) error {
