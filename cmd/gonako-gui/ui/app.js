@@ -151,6 +151,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let parentDirPath = '';
   let homeDirPath = '';
   let desktopDirPath = '';
+  let defaultDirPath = ''; // エディタのデフォルトフォルダ（設定値、なければドキュメントフォルダ）
   let hasLoadedFileList = false;
   let isLoadingFileList = false;
   let currentFilePath = '';
@@ -230,7 +231,7 @@ document.addEventListener('DOMContentLoaded', () => {
   tabBtnFile.addEventListener('click', () => {
     activateTab(tabBtnFile, tabContentFile);
     if (!hasLoadedFileList && !isLoadingFileList) {
-      loadDirectory(desktopDirPath || homeDirPath || '$DESKTOP');
+      loadDirectory(defaultDirPath || desktopDirPath || homeDirPath || '$DESKTOP');
     }
   });
 
@@ -967,6 +968,76 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // --- デフォルトフォルダの設定 (#554) ---
+  // ファイルを開く・保存するときの既定のフォルダ。未設定ならドキュメントフォルダ。
+  const menuItemDefaultFolder = document.getElementById('menu-item-default-folder');
+  const menuItemDefaultFolderLabel = document.getElementById('menu-item-default-folder-label');
+  // folder は設定値（未設定なら空）、effective は実際に使われるフォルダ。
+  let defaultFolderState = { folder: '', effective: '' };
+
+  function showDefaultFolder(state) {
+    defaultFolderState = {
+      folder: (state && state.folder) || '',
+      effective: (state && state.effective) || '',
+    };
+    if (defaultFolderState.effective) defaultDirPath = defaultFolderState.effective;
+    const shown = defaultFolderState.folder || defaultFolderState.effective;
+    if (menuItemDefaultFolderLabel) {
+      menuItemDefaultFolderLabel.textContent = shown
+        ? `デフォルトフォルダー: ${pathBaseName(shown.replace(/[\\/]+$/, '')) || shown}`
+        : 'デフォルトフォルダー';
+    }
+  }
+
+  async function changeDefaultFolder(request) {
+    try {
+      const raw = await request();
+      if (raw === null || raw === undefined) return;
+      showDefaultFolder(parseBoundJSON(raw));
+      closeModal();
+      await loadDirectory(defaultDirPath);
+      setStatus(`デフォルトフォルダーを「${defaultDirPath}」に変更しました`);
+    } catch (err) {
+      setStatus(`デフォルトフォルダーの変更エラー: ${err.message || err}`);
+      await showAlertDialog('変更できません', `${err.message || err}`);
+    }
+  }
+
+  function openDefaultFolderModal() {
+    closeHamburger();
+    modalTitle.textContent = 'デフォルトフォルダー';
+    modalBody.innerHTML = `
+      <p style="font-size:12px;line-height:1.6;margin-bottom:8px;">ファイルを開く・保存するときの既定のフォルダーです。</p>
+      <p id="default-folder-path" style="font-size:12px;word-break:break-all;margin-bottom:12px;"></p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+        <button type="button" id="default-folder-choose" class="btn btn-secondary">フォルダーを選ぶ</button>
+        <button type="button" id="default-folder-reset" class="btn btn-secondary">ドキュメントフォルダーに戻す</button>
+        <button type="button" id="default-folder-close" class="btn btn-secondary">閉じる</button>
+      </div>
+    `;
+    document.getElementById('default-folder-path').textContent = defaultFolderState.effective || defaultDirPath;
+    document.getElementById('default-folder-choose').addEventListener('click', () => changeDefaultFolder(async () => {
+      const chosen = await window.chooseEditorDefaultFolder();
+      return chosen ? window.setEditorDefaultFolder(chosen) : null;
+    }));
+    document.getElementById('default-folder-reset').addEventListener('click', () => {
+      changeDefaultFolder(() => window.setEditorDefaultFolder(''));
+    });
+    document.getElementById('default-folder-close').addEventListener('click', closeModal);
+    modalOverlay.style.display = 'flex';
+  }
+
+  if (menuItemDefaultFolder) {
+    if (typeof window.getEditorDefaultFolder === 'function') {
+      Promise.resolve(window.getEditorDefaultFolder())
+        .then(raw => showDefaultFolder(parseBoundJSON(raw)))
+        .catch(() => {});
+    } else {
+      menuItemDefaultFolder.style.display = 'none';
+    }
+    menuItemDefaultFolder.addEventListener('click', openDefaultFolderModal);
+  }
+
   // --- AI開発用プロジェクト作成 ---
   async function createAIProjectFromCurrentFolder() {
     closeHamburger();
@@ -975,7 +1046,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    const targetDir = (currentFilePath ? pathDirName(currentFilePath) : '') || currentDirPath || desktopDirPath || homeDirPath;
+    const targetDir = (currentFilePath ? pathDirName(currentFilePath) : '') || currentDirPath || defaultDirPath || desktopDirPath || homeDirPath;
     if (!targetDir) {
       await showAlertDialog('作成できません', '保存先のフォルダが分かりません。先にファイルを開くか、ファイルタブでフォルダを表示してください。');
       return;
@@ -1935,7 +2006,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   btnFileRefresh.addEventListener('click', () => {
-    loadDirectory(currentDirPath || desktopDirPath || homeDirPath || '$DESKTOP');
+    loadDirectory(currentDirPath || defaultDirPath || desktopDirPath || homeDirPath || '$DESKTOP');
   });
 
   btnOpenFolder.addEventListener('click', async () => {
@@ -1943,7 +2014,7 @@ document.addEventListener('DOMContentLoaded', () => {
       await showAlertDialog('エラー', 'フォルダを開く機能が利用できません');
       return;
     }
-    const folderPath = currentDirPath || desktopDirPath || homeDirPath;
+    const folderPath = currentDirPath || defaultDirPath || desktopDirPath || homeDirPath;
     if (!folderPath) return;
     try {
       const res = await window.revealInFinder(folderPath);
@@ -1963,7 +2034,7 @@ document.addEventListener('DOMContentLoaded', () => {
       await showAlertDialog('エラー', 'ターミナルを開く機能が利用できません');
       return;
     }
-    const folderPath = currentDirPath || desktopDirPath || homeDirPath;
+    const folderPath = currentDirPath || defaultDirPath || desktopDirPath || homeDirPath;
     if (!folderPath) return;
     try {
       const res = await window.openTerminal(folderPath);
@@ -1989,7 +2060,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!name) return;
     try {
       const res = await window.createNewFolder(
-        currentDirPath || desktopDirPath || homeDirPath, name
+        currentDirPath || defaultDirPath || desktopDirPath || homeDirPath, name
       );
       const data = typeof res === 'string' ? JSON.parse(res) : res;
       if (data.ok) {
@@ -2020,7 +2091,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const name = await showPromptDialog('新規ファイル', '作成するファイル名を入力してください:', '新規ファイル.nako3', '作成');
     if (!name) return;
     try {
-      const raw = await window.createNewFile(currentDirPath || desktopDirPath || homeDirPath, name);
+      const raw = await window.createNewFile(currentDirPath || defaultDirPath || desktopDirPath || homeDirPath, name);
       const res = typeof raw === 'string' ? JSON.parse(raw) : raw;
       if (!res.ok) throw new Error(res.error);
       await loadDirectory(currentDirPath || pathDirName(res.path));
@@ -2142,7 +2213,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!(await confirmSaveIfDirty())) return;
     if (typeof window.showOpenFileDialog === 'function') {
       try {
-        const baseDir = currentFilePath ? pathDirName(currentFilePath) : (desktopDirPath || homeDirPath);
+        const baseDir = currentFilePath ? pathDirName(currentFilePath) : (defaultDirPath || desktopDirPath || homeDirPath);
         const res = await window.showOpenFileDialog(baseDir);
         const data = typeof res === 'string' ? JSON.parse(res) : res;
         if (data.ok) {
@@ -2211,7 +2282,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (isBinaryFile) return false;
     closeHamburger();
 
-    const baseDir = currentFilePath ? pathDirName(currentFilePath) : (desktopDirPath || homeDirPath);
+    const baseDir = currentFilePath ? pathDirName(currentFilePath) : (defaultDirPath || desktopDirPath || homeDirPath);
     let defaultName = currentFileDisplayName || '新規プログラム.nako3';
     if (defaultName.startsWith('(変更あり) ')) {
       defaultName = defaultName.replace('(変更あり) ', '');
@@ -3354,8 +3425,9 @@ document.addEventListener('DOMContentLoaded', () => {
         versionInfo.textContent = `gonako-gui v${currentAppVersion} (${info.os}/${info.arch})`;
         homeDirPath = info.homeDir || '';
         desktopDirPath = info.desktopDir || homeDirPath;
+        defaultDirPath = info.defaultDir || '';
         if (!currentDirPath) {
-          currentDirPath = desktopDirPath;
+          currentDirPath = defaultDirPath || desktopDirPath;
           currentDirDisplay.textContent = currentDirPath;
           currentDirDisplay.title = currentDirPath;
         }

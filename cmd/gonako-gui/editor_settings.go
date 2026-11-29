@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/kujirahand/nadesiko3go/internal/deskutil"
 	"github.com/kujirahand/nadesiko3go/internal/guilib"
 )
 
@@ -18,6 +19,9 @@ const (
 // EditorSettings はエディタの利用者設定である。
 type EditorSettings struct {
 	Theme string `json:"theme"`
+	// DefaultFolder はファイルを開く・保存するときの既定のフォルダ。
+	// 空のときはドキュメントフォルダを使う。
+	DefaultFolder string `json:"defaultFolder"`
 }
 
 func defaultEditorSettings() EditorSettings {
@@ -60,11 +64,42 @@ func loadEditorSettings() (EditorSettings, error) {
 	if theme, err := guilib.NormalizeWindowTheme(loaded.Theme); err == nil {
 		settings.Theme = theme
 	}
+	// 相対パスは基準が不定なので採用せず、既定のフォルダに倒す。
+	if filepath.IsAbs(loaded.DefaultFolder) {
+		settings.DefaultFolder = filepath.Clean(loaded.DefaultFolder)
+	}
 	return settings, nil
 }
 
 // saveEditorTheme はテーマだけを書き換える。ほかの項目は残す。
 func saveEditorTheme(theme string) error {
+	return saveEditorSetting("theme", theme)
+}
+
+// saveEditorDefaultFolder はデフォルトフォルダだけを書き換える。ほかの項目は残す。
+// 空文字列は「未設定（ドキュメントフォルダ）に戻す」を表す。
+func saveEditorDefaultFolder(folder string) error {
+	return saveEditorSetting("defaultFolder", folder)
+}
+
+// getDefaultFolder はエディタのデフォルトフォルダを返す。
+// 設定した実在のフォルダ、ドキュメントフォルダ、デスクトップの順に採用する。
+func getDefaultFolder() string {
+	if settings, err := loadEditorSettings(); err == nil && settings.DefaultFolder != "" {
+		if fi, err := os.Stat(settings.DefaultFolder); err == nil && fi.IsDir() {
+			return settings.DefaultFolder
+		}
+	}
+	if docs := deskutil.DocumentsDir(); docs != "" {
+		if fi, err := os.Stat(docs); err == nil && fi.IsDir() {
+			return docs
+		}
+	}
+	return getDesktopDir()
+}
+
+// saveEditorSetting は文字列の設定項目を1つだけ書き換える。ほかの項目は残す。
+func saveEditorSetting(key, value string) error {
 	path, err := editorSettingsPath()
 	if err != nil {
 		return err
@@ -82,11 +117,11 @@ func saveEditorTheme(theme string) error {
 	} else if !errors.Is(readErr, os.ErrNotExist) {
 		return fmt.Errorf("%sを読めません: %w", path, readErr)
 	}
-	themeData, err := json.Marshal(theme)
+	valueData, err := json.Marshal(value)
 	if err != nil {
 		return err
 	}
-	raw["theme"] = themeData
+	raw[key] = valueData
 	data, err := json.MarshalIndent(raw, "", "  ")
 	if err != nil {
 		return err

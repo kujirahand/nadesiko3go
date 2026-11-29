@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -28,6 +29,75 @@ func TestEditorSettingsPath(t *testing.T) {
 	got, _ = editorSettingsPath()
 	if got != filepath.Join(xdg, "gonako-gui", "settings.json") {
 		t.Fatalf("XDG_CONFIG_HOMEが使われていません: %s", got)
+	}
+}
+
+func TestEditorDefaultFolderSaveAndLoad(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	folder := t.TempDir()
+	if err := saveEditorDefaultFolder(folder); err != nil {
+		t.Fatalf("保存に失敗しました: %v", err)
+	}
+	settings, err := loadEditorSettings()
+	if err != nil || settings.DefaultFolder != filepath.Clean(folder) {
+		t.Fatalf("保存したデフォルトフォルダを読めません: %#v %v", settings, err)
+	}
+	// テーマを保存してもデフォルトフォルダは消えない。
+	if err := saveEditorTheme(guilib.ThemeDark); err != nil {
+		t.Fatal(err)
+	}
+	settings, err = loadEditorSettings()
+	if err != nil || settings.DefaultFolder != filepath.Clean(folder) || settings.Theme != guilib.ThemeDark {
+		t.Fatalf("テーマの保存でデフォルトフォルダが消えました: %#v %v", settings, err)
+	}
+}
+
+func TestEditorDefaultFolderRelativePathIsIgnored(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	path := filepath.Join(dir, "gonako-gui", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"defaultFolder":"relative/dir"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := loadEditorSettings()
+	if err != nil || settings.DefaultFolder != "" {
+		t.Fatalf("相対パスは空になるはずです: %#v %v", settings, err)
+	}
+}
+
+func TestGetDefaultFolder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windowsではdeskutilがレジストリを使うため対象外")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	docs := filepath.Join(home, "Documents")
+	if err := os.MkdirAll(docs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := getDefaultFolder(); got != docs {
+		t.Fatalf("未設定ならドキュメントフォルダのはずです: got=%s want=%s", got, docs)
+	}
+
+	other := t.TempDir()
+	if err := saveEditorDefaultFolder(other); err != nil {
+		t.Fatal(err)
+	}
+	if got := getDefaultFolder(); got != filepath.Clean(other) {
+		t.Fatalf("設定したフォルダのはずです: got=%s want=%s", got, other)
+	}
+
+	if err := saveEditorDefaultFolder(filepath.Join(other, "missing")); err != nil {
+		t.Fatal(err)
+	}
+	if got := getDefaultFolder(); got != docs {
+		t.Fatalf("存在しないフォルダはドキュメントフォルダに戻るはずです: got=%s want=%s", got, docs)
 	}
 }
 
