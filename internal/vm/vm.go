@@ -81,7 +81,11 @@ type VM struct {
 
 	// isLeaf flags functions that do not create closures or capture variables,
 	// allowing their frames and cells to be reused.
-	isLeaf     []bool
+	isLeaf []bool
+	// usesArgs flags functions whose code reads 『引数』, directly or by name at
+	// run time (JSオブジェクト取得, ハテナ関数実行). Only they pay for
+	// building the array of passed arguments on each call.
+	usesArgs   []bool
 	leafFrames []*frame
 	// blockEnds gives each function's basic-block start the exclusive end PC.
 	// The interpreter charges the whole block at once instead of checking the
@@ -199,10 +203,27 @@ func New(prog *ir.Program, registry *stdlib.Registry, h Host, options Options) *
 	}
 
 	isLeaf := make([]bool, len(prog.Funcs))
+	usesArgs := make([]bool, len(prog.Funcs))
 	blockEnds := make([][]int32, len(prog.Funcs))
+	// 『引数』を名前で動的に取得する命令 (JSオブジェクト取得、ハテナ関数実行)。
+	// 見つからない命令は -1 とし、どの A とも一致しないようにする。
+	jsObjID, hatenaID := int32(-1), int32(-1)
+	if e, ok := registry.Lookup("JSオブジェクト取得"); ok {
+		jsObjID = int32(e.ID)
+	}
+	if e, ok := registry.Lookup("ハテナ関数実行"); ok {
+		hatenaID = int32(e.ID)
+	}
 	for i := range prog.Funcs {
 		fn := &prog.Funcs[i]
 		blockEnds[i] = findBlockEnds(fn.Code)
+		for _, inst := range fn.Code {
+			if (inst.Op == ir.OpLoadSpecial && ir.Special(inst.A) == ir.SpecialArgs) ||
+				(inst.Op == ir.OpCallStd && (inst.A == jsObjID || inst.A == hatenaID)) {
+				usesArgs[i] = true
+				break
+			}
+		}
 		if fn.NumCaptures > 0 {
 			continue
 		}
@@ -228,6 +249,7 @@ func New(prog *ir.Program, registry *stdlib.Registry, h Host, options Options) *
 		callbacks:      map[host.CallbackID]queuedCallback{},
 		timerCallbacks: map[host.TimerID]host.CallbackID{},
 		isLeaf:         isLeaf,
+		usesArgs:       usesArgs,
 		blockEnds:      blockEnds,
 		options:        options,
 		bokanPath:      bokan,
@@ -548,7 +570,7 @@ func (m *VM) callClosure(index int, captured []*value.Cell, args []value.Value) 
 	fn := &m.prog.Funcs[index]
 	// A callee starts with the caller's dynamic system values, but owns a
 	// copy so changes made by the callee cannot leak back into the caller.
-	// The array is 6 values wide, so it is passed by pointer and copied
+	// The array is 7 values wide, so it is passed by pointer and copied
 	// exactly once, into the new frame.
 	specials := &m.specials
 	if m.current != nil {
@@ -610,6 +632,14 @@ func (m *VM) callClosure(index int, captured []*value.Cell, args []value.Value) 
 		m.carrySore = nil
 	} else {
 		f.specials[ir.SpecialSore] = value.String("")
+	}
+	// 『引数』は宣言の個数に関わらず、渡された実引数すべての複写を入れる。
+	// 呼び出し元の『引数』を引き継がないよう、使わない関数でも消しておく。
+	// 配列の生成は『引数』を読む関数 (動的取得を含む) だけが負担する。
+	if index < len(m.usesArgs) && m.usesArgs[index] {
+		f.specials[ir.SpecialArgs] = value.ArrayValue(value.NewArray(args...))
+	} else {
+		f.specials[ir.SpecialArgs] = value.Undefined()
 	}
 	if m.pendingTimerTarget != 0 {
 		f.specials[ir.SpecialTarget] = value.Number(m.pendingTimerTarget)

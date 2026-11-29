@@ -10,7 +10,8 @@ import "encoding/json"
 // バージョン5で OpJumpIfBinaryAt / OpJumpIfNotBinaryAt が加わった。
 // バージョン6で OpBinaryStoreLocal / OpBinaryStoreGlobal が加わった。
 // バージョン7で OpEnsureArray が加わった。
-const CurrentVersion = 7
+// バージョン8で システム変数『引数』(SpecialArgs) が加わった。
+const CurrentVersion = 8
 
 type Program struct {
 	Version int     `json:"version"`

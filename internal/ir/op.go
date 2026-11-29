@@ -278,7 +278,7 @@ func DecodeIndexGetAt(a int32) (arrSrc, idxSrc Src) {
 // Special identifies one of the values the language keeps outside the ordinary
 // variable scopes.
 //
-// 『それ』 belongs to the running function, the way a local does. The others are
+// 『それ』 and 『引数』 belong to the running function, the way a local does. The others are
 // shared by the whole program, because that is where the TypeScript version
 // keeps them (its system variable table).
 type Special uint16
@@ -290,6 +290,7 @@ const (
 	SpecialKaisu                       // 回数
 	SpecialErrorMessage                // エラーメッセージ
 	SpecialMatched                     // 抽出文字列
+	SpecialArgs                        // 引数
 	// SpecialCount is how many system values there are, for range checks.
 	SpecialCount
 )
@@ -298,6 +299,7 @@ const (
 var SpecialNames = [SpecialCount]string{
 	SpecialSore: "それ", SpecialTarget: "対象", SpecialTargetKey: "対象キー",
 	SpecialKaisu: "回数", SpecialErrorMessage: "エラーメッセージ", SpecialMatched: "抽出文字列",
+	SpecialArgs: "引数",
 }
 
 // SpecialByName finds a system value by name.
@@ -314,7 +316,7 @@ func SpecialByName(name string) (Special, bool) {
 // rather than to the program as a whole.
 func (s Special) IsFrameSpecial() bool {
 	switch s {
-	case SpecialSore, SpecialTarget, SpecialTargetKey, SpecialKaisu, SpecialErrorMessage:
+	case SpecialSore, SpecialTarget, SpecialTargetKey, SpecialKaisu, SpecialErrorMessage, SpecialArgs:
 		return true
 	default:
 		return false

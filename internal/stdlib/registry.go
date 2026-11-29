@@ -83,6 +83,7 @@ func ParserFuncList() lexer.FuncList {
 	addFunc("空オブジェクト", nil)
 	// 『正規表現マッチ』が部分マッチを入れる先。初期値は空の配列。
 	addConst("抽出文字列", emptyArrayConst{}) // @正規表現マッチの部分一致を格納する変数です // @ちゅうしゅつもじれつ
+	addConst("引数", emptyArrayConst{})    // @関数に渡された引数を配列で保持する変数です // @ひきすう
 
 	addConst("__DEBUG待機フラグ", 0)                      // @デバッグ待機の解除に使うフラグ（1で解除）です // @__DEBUGまちきふらぐ
 	addConst("__DEBUG強制待機", 0)                       // @1にすると次の__DEBUG_BP_WAITで必ず待機します // @__DEBUGきょうせいまち
