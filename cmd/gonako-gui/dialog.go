@@ -5,7 +5,7 @@ import "github.com/kujirahand/nadesiko3go/internal/guilib"
 // showOpenFileDialog opens the OS native open file dialog used by the editor.
 func showOpenFileDialog(defaultDir string) (string, error) {
 	if defaultDir == "" {
-		defaultDir = getDesktopDir()
+		defaultDir = getDefaultFolder()
 	}
 	return guilib.OpenFileDialog(defaultDir, "")
 }
@@ -13,7 +13,7 @@ func showOpenFileDialog(defaultDir string) (string, error) {
 // showSaveFileDialog opens the OS native save file dialog used by the editor.
 func showSaveFileDialog(defaultDir, defaultName string) (string, error) {
 	if defaultDir == "" {
-		defaultDir = getDesktopDir()
+		defaultDir = getDefaultFolder()
 	}
 	if defaultName == "" {
 		defaultName = "新規プログラム.nako3"

@@ -33,6 +33,35 @@ func TestEditorUsesClipboardBridgeWithoutBrowserClipboard(t *testing.T) {
 	}
 }
 
+func TestEditorDefaultFolderUIIsWired(t *testing.T) {
+	if html := readUIAsset(t, "index.html"); !strings.Contains(html, "menu-item-default-folder") ||
+		!strings.Contains(html, "プロジェクトパスを変更") {
+		t.Fatal("index.html にプロジェクトパス変更のメニュー項目がありません")
+	}
+	app := readUIAsset(t, "app.js")
+	for _, required := range []string{
+		"getEditorDefaultFolder",
+		"setEditorDefaultFolder",
+		"chooseEditorDefaultFolder",
+		"info.defaultDir",
+		"任意フォルダを指定",
+		"ドキュメントを指定",
+	} {
+		if !strings.Contains(app, required) {
+			t.Fatalf("app.js に %q がありません", required)
+		}
+	}
+	for _, removed := range []string{
+		"フォルダーを選ぶ",
+		"ドキュメントフォルダーに戻す",
+		"default-folder-close",
+	} {
+		if strings.Contains(app, removed) {
+			t.Fatalf("app.js に旧ダイアログ表記 %q が残っています", removed)
+		}
+	}
+}
+
 func TestHighlightScrollUsesUnclampedTransform(t *testing.T) {
 	highlight := readUIAsset(t, "editor-highlight.js")
 	if !strings.Contains(highlight, "layer.style.transform") {
@@ -169,7 +198,7 @@ func TestFileTabLoadsDirectoryOnFirstOpen(t *testing.T) {
 		"let hasLoadedFileList = false",
 		"let isLoadingFileList = false",
 		"if (!hasLoadedFileList && !isLoadingFileList)",
-		"loadDirectory(desktopDirPath || homeDirPath || '$DESKTOP')",
+		"loadDirectory(defaultDirPath || desktopDirPath || homeDirPath || '$DESKTOP')",
 		"hasLoadedFileList = true",
 	} {
 		if !strings.Contains(app, required) {

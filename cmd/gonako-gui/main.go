@@ -74,11 +74,13 @@ type RunResult struct {
 
 // AppInfo contains metadata about the running gonako-gui application.
 type AppInfo struct {
-	Version     string `json:"version"`
-	OS          string `json:"os"`
-	Arch        string `json:"arch"`
-	HomeDir     string `json:"homeDir"`
-	DesktopDir  string `json:"desktopDir"`
+	Version    string `json:"version"`
+	OS         string `json:"os"`
+	Arch       string `json:"arch"`
+	HomeDir    string `json:"homeDir"`
+	DesktopDir string `json:"desktopDir"`
+	// DefaultDir はエディタのデフォルトフォルダ（設定値、なければドキュメントフォルダ）。
+	DefaultDir  string `json:"defaultDir"`
 	InitialFile string `json:"initialFile,omitempty"`
 	// WNako3Version は同梱したブラウザ版なでしこ（wnako3.js）の版（#63）。
 	WNako3Version string `json:"wnako3Version,omitempty"`
@@ -403,7 +405,9 @@ func getDesktopDir() string {
 }
 
 func listFiles(dirPath string) DirListing {
-	if dirPath == "" || dirPath == "$DESKTOP" {
+	if dirPath == "" {
+		dirPath = getDefaultFolder()
+	} else if dirPath == "$DESKTOP" {
 		dirPath = getDesktopDir()
 	} else if dirPath == "~" || dirPath == "$HOME" {
 		home, err := os.UserHomeDir()
@@ -473,7 +477,9 @@ func createNewFolder(dirPath, name string) (string, error) {
 		if dirPath == "" {
 			return "", fmt.Errorf("ドキュメントフォルダを取得できません")
 		}
-	} else if dirPath == "" || dirPath == "$DESKTOP" {
+	} else if dirPath == "" {
+		dirPath = getDefaultFolder()
+	} else if dirPath == "$DESKTOP" {
 		dirPath = getDesktopDir()
 	} else if dirPath == "~" || dirPath == "$HOME" {
 		home, err := os.UserHomeDir()
@@ -510,7 +516,9 @@ func createNewFile(dirPath, name string) (string, error) {
 	if err := validFileName(name); err != nil {
 		return "", err
 	}
-	if dirPath == "" || dirPath == "$DESKTOP" {
+	if dirPath == "" {
+		dirPath = getDefaultFolder()
+	} else if dirPath == "$DESKTOP" {
 		dirPath = getDesktopDir()
 	}
 	absDir, err := filepath.Abs(dirPath)
@@ -1111,6 +1119,41 @@ func bindPrivilegedBridge(w *webview.Protected, guiRuntime *guiSession, directWi
 			}
 			return normalized, nil
 		})
+
+		// エディタのデフォルトフォルダ（#554）。設定値と実効値を返す。
+		editorDefaultFolderJSON := func() string {
+			settings, _ := loadEditorSettings()
+			b, _ := json.Marshal(map[string]string{
+				"folder":    settings.DefaultFolder,
+				"effective": getDefaultFolder(),
+			})
+			return string(b)
+		}
+		_ = w.Bind("getEditorDefaultFolder", editorDefaultFolderJSON)
+		_ = w.Bind("setEditorDefaultFolder", func(folder string) (string, error) {
+			// 空文字列は「未設定に戻す」。それ以外は実在する絶対パスのフォルダだけ許可する。
+			if folder != "" {
+				if !filepath.IsAbs(folder) {
+					return "", fmt.Errorf("フォルダは絶対パスで指定してください: %q", folder)
+				}
+				fi, err := os.Stat(folder)
+				if err != nil || !fi.IsDir() {
+					return "", fmt.Errorf("フォルダが見つかりません: %q", folder)
+				}
+				folder = filepath.Clean(folder)
+			}
+			if err := saveEditorDefaultFolder(folder); err != nil {
+				return "", err
+			}
+			return editorDefaultFolderJSON(), nil
+		})
+		_ = w.Bind("chooseEditorDefaultFolder", func() string {
+			path, err := guilib.FolderDialog(getDefaultFolder())
+			if err != nil {
+				return ""
+			}
+			return path
+		})
 	}
 
 	// WKWebViewではアプリの起動形態によって標準のコピー＆ペーストが
@@ -1144,6 +1187,7 @@ func bindPrivilegedBridge(w *webview.Protected, guiRuntime *guiSession, directWi
 			Arch:        runtime.GOARCH,
 			HomeDir:     home,
 			DesktopDir:  getDesktopDir(),
+			DefaultDir:  getDefaultFolder(),
 			InitialFile: initialFile,
 
 			WNako3Version: readWNako3Info().Version,
