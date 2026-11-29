@@ -84,6 +84,18 @@ func ParserFuncList() lexer.FuncList {
 	// 『正規表現マッチ』が部分マッチを入れる先。初期値は空の配列。
 	addConst("抽出文字列", emptyArrayConst{}) // @正規表現マッチの部分一致を格納する変数です // @ちゅうしゅつもじれつ
 
+	addConst("__DEBUG待機フラグ", 0)                      // @デバッグ待機の解除に使うフラグ（1で解除）です // @__DEBUGまちきふらぐ
+	addConst("__DEBUG強制待機", 0)                       // @1にすると次の__DEBUG_BP_WAITで必ず待機します // @__DEBUGきょうせいまち
+	addConst("__DEBUGブレイクポイント一覧", emptyArrayConst{}) // @ブレイクポイントの行番号の一覧です // @__DEBUGぶれいくぽいんといちらん
+
+	addFunc("ナデシコ", [][]string{{"を", "で"}})
+	list["ナデシコ"].AsyncFn = true
+	addFunc("ナデシコ続", [][]string{{"を", "で"}})
+	list["ナデシコ続"].AsyncFn = true
+	addFunc("__DEBUG", nil)
+	list["__DEBUG"].ReturnNone = true
+	addFunc("__DEBUG_BP_WAIT", [][]string{{"で"}})
+
 	addFunc("表示", [][]string{{"を", "と"}})
 	list["表示"].ReturnNone = true
 	addFunc("言", [][]string{{"を", "と"}})
