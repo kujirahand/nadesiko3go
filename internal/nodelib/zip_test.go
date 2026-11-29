@@ -680,3 +680,49 @@ func TestCreateZipOverlappingSources(t *testing.T) {
 	}
 	assertZipEntries(t, dst, []string{"d/", "d/in.txt"})
 }
+
+// Issue #563: メタ文字を含む名前の実在ファイルはワイルドカードではなく単一ファイルとして扱う。
+func TestCreateZipLiteralMetaFilename(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "report[1].txt")
+	writeTextFile(t, f, "data")
+	if err := createZip(f, ""); err != nil {
+		t.Fatal(err)
+	}
+	assertZipEntries(t, f+".zip", []string{"report[1].txt"})
+}
+
+// Issue #563: ワイルドカード指定時の既定の出力名。
+func TestZipGlobDefaultDestination(t *testing.T) {
+	cases := map[string]string{
+		"photos.2024/*": "photos.2024.zip",
+		"dir/file*":     "dir.zip",
+		"dir/*.txt":     "dir.zip",
+		"*.txt":         "archive.zip",
+	}
+	for pattern, want := range cases {
+		if got := zipGlobDefaultDestination(pattern); got != want {
+			t.Errorf("zipGlobDefaultDestination(%q) = %q, want %q", pattern, got, want)
+		}
+	}
+}
+
+// Issue #563: 配列の共通フォルダがルートのときは既定の出力先を決めずエラーにする。
+func TestCreateZipArrayRootCommonNeedsDest(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("パスの前提がUnix系のため")
+	}
+	f1 := filepath.Join(t.TempDir(), "a.txt")
+	writeTextFile(t, f1, "1")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip(err)
+	}
+	f2 := filepath.Join(home, "zip563-root-test.txt")
+	writeTextFile(t, f2, "2")
+	defer os.Remove(f2)
+	err = createZipFromSources([]string{f1, f2}, "")
+	if err == nil || !strings.Contains(err.Error(), "圧縮先を指定してください") {
+		t.Fatalf("共通フォルダがルートの場合のエラーが想定と違います: %v", err)
+	}
+}

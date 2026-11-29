@@ -134,7 +134,7 @@ func createZipFromValue(src value.Value, dst string) error {
 		return createZipFromSources(srcs, dst)
 	}
 	srcPath := str([]value.Value{src}, 0)
-	if dst == "" && !hasGlobMeta(srcPath) {
+	if dst == "" && !isGlobPattern(srcPath) {
 		dst = srcPath + ".zip"
 	}
 	return createZipFromSources([]string{srcPath}, dst)
@@ -159,11 +159,11 @@ func createZipFromSources(srcs []string, dst string) error {
 	commonBase := zipCommonBase(items)
 	if dst == "" {
 		switch {
-		case len(srcs) == 1 && hasGlobMeta(srcs[0]):
+		case len(srcs) == 1 && isGlobPattern(srcs[0]):
 			dst = zipGlobDefaultDestination(srcs[0])
 		case len(srcs) == 1:
 			dst = srcs[0] + ".zip"
-		case commonBase != "":
+		case commonBase != "" && !isZipRootDir(commonBase):
 			dst = commonBase + ".zip"
 		default:
 			return errors.New("圧縮先を指定してください")
@@ -211,7 +211,7 @@ func expandZipSources(srcs []string) ([]zipEntrySource, bool, error) {
 	flexible := len(srcs) > 1
 	for _, src := range srcs {
 		paths := []string{src}
-		if hasGlobMeta(src) {
+		if isGlobPattern(src) {
 			flexible = true
 			matches, err := filepath.Glob(src)
 			if err != nil {
@@ -246,18 +246,39 @@ func hasGlobMeta(path string) bool {
 	return strings.ContainsAny(path, "*?[")
 }
 
+// isGlobPattern は対象をワイルドカードとして扱うべきかを返す。
+// 「report[1].txt」のようにメタ文字を含む名前のファイルが実在する場合は
+// ワイルドカードではなく、そのファイル自体の指定として扱う (#563)。
+func isGlobPattern(path string) bool {
+	if !hasGlobMeta(path) {
+		return false
+	}
+	if _, err := os.Stat(path); err == nil {
+		return false
+	}
+	return true
+}
+
 func zipGlobDefaultDestination(pattern string) string {
 	index := strings.IndexAny(pattern, "*?[")
 	prefix := pattern[:index]
+	// メタ文字がパスの要素の途中にある場合（例: dir/file*）は、その要素は
+	// ファイル名の一部なので親フォルダを基準にする。区切りで終わっている
+	// 場合（例: photos.2024/*）はフォルダそのものが基準になる (#563)。
+	if !strings.HasSuffix(prefix, "/") && !strings.HasSuffix(prefix, string(os.PathSeparator)) {
+		prefix = filepath.Dir(prefix)
+	}
 	prefix = strings.TrimRight(prefix, string(os.PathSeparator)+"/\\")
 	if prefix == "" || prefix == "." {
 		// 「*.txt」のようにフォルダ名が得られない場合は汎用の名前を使う。
 		return "archive.zip"
 	}
-	if filepath.Ext(prefix) != "" {
-		prefix = filepath.Dir(prefix)
-	}
 	return prefix + ".zip"
+}
+
+// isZipRootDir はパスがルートフォルダ（"/" や "C:\"）そのものかを返す。
+func isZipRootDir(path string) bool {
+	return filepath.Dir(path) == path
 }
 
 // zipCommonBase は各対象の親フォルダの最長共通パスを返す。
@@ -335,9 +356,10 @@ func writeZipEntries(items []zipEntrySource, out io.WriteCloser) (err error) {
 
 	commonBase := zipCommonBase(items)
 	// フォルダとその中身のように対象同士が重なると同じエントリ名が
-	// 二重に登録されてしまうため、書き込み済みのエントリ名を記録して
-	// 2回目以降は丸ごと飛ばす (#563)。
-	written := make(map[string]struct{})
+	// 二重に登録されてしまうため、書き込み済みのエントリ名と実体パスを
+	// 記録する。同じ実体の重なりは2回目以降を丸ごと飛ばし、別の実体が
+	// 同じエントリ名になる場合は黙って捨てずエラーにする (#563)。
+	written := make(map[string]string)
 	for _, item := range items {
 		item := item
 		err := filepath.Walk(item.path, func(path string, fi os.FileInfo, walkErr error) error {
@@ -374,13 +396,17 @@ func writeZipEntries(items []zipEntrySource, out io.WriteCloser) (err error) {
 				header.Method = zip.Deflate
 			}
 
-			if _, ok := written[header.Name]; ok {
+			resolved := resolveExisting(path)
+			if prev, ok := written[header.Name]; ok {
+				if prev != resolved {
+					return fmt.Errorf("エントリ名が重複しています: %s", header.Name)
+				}
 				if fi.IsDir() {
 					return filepath.SkipDir
 				}
 				return nil
 			}
-			written[header.Name] = struct{}{}
+			written[header.Name] = resolved
 
 			w, err := zw.CreateHeader(header)
 			if err != nil {
