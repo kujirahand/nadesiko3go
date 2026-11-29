@@ -7572,6 +7572,20 @@
     "docUrl": "https://nadesi.com/v3/doc/index.php?plugin_system%2F%E5%BC%95"
   },
   {
+    "name": "引数",
+    "type": "const",
+    "josi": null,
+    "plugin": "plugin_system",
+    "category": "システム定数",
+    "desc": "関数に渡された引数を配列で保持する変数です",
+    "template": "引数",
+    "yomi": "ひきすう",
+    "file": "internal/stdlib/registry.go",
+    "line": 86,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/stdlib/registry.go#L86",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?plugin_system%2F%E5%BC%95%E6%95%B0"
+  },
+  {
     "name": "強制終了",
     "type": "func",
     "josi": [
