@@ -82,7 +82,8 @@ type VM struct {
 	// isLeaf flags functions that do not create closures or capture variables,
 	// allowing their frames and cells to be reused.
 	isLeaf []bool
-	// usesArgs flags functions whose code reads 『引数』. Only they pay for
+	// usesArgs flags functions whose code reads 『引数』, directly or by name at
+	// run time (JSオブジェクト取得, ハテナ関数実行). Only they pay for
 	// building the array of passed arguments on each call.
 	usesArgs   []bool
 	leafFrames []*frame
@@ -204,11 +205,21 @@ func New(prog *ir.Program, registry *stdlib.Registry, h Host, options Options) *
 	isLeaf := make([]bool, len(prog.Funcs))
 	usesArgs := make([]bool, len(prog.Funcs))
 	blockEnds := make([][]int32, len(prog.Funcs))
+	// 『引数』を名前で動的に取得する命令 (JSオブジェクト取得、ハテナ関数実行)。
+	// 見つからない命令は -1 とし、どの A とも一致しないようにする。
+	jsObjID, hatenaID := int32(-1), int32(-1)
+	if e, ok := registry.Lookup("JSオブジェクト取得"); ok {
+		jsObjID = int32(e.ID)
+	}
+	if e, ok := registry.Lookup("ハテナ関数実行"); ok {
+		hatenaID = int32(e.ID)
+	}
 	for i := range prog.Funcs {
 		fn := &prog.Funcs[i]
 		blockEnds[i] = findBlockEnds(fn.Code)
 		for _, inst := range fn.Code {
-			if inst.Op == ir.OpLoadSpecial && ir.Special(inst.A) == ir.SpecialArgs {
+			if (inst.Op == ir.OpLoadSpecial && ir.Special(inst.A) == ir.SpecialArgs) ||
+				(inst.Op == ir.OpCallStd && (inst.A == jsObjID || inst.A == hatenaID)) {
 				usesArgs[i] = true
 				break
 			}
@@ -624,7 +635,7 @@ func (m *VM) callClosure(index int, captured []*value.Cell, args []value.Value) 
 	}
 	// 『引数』は宣言の個数に関わらず、渡された実引数すべての複写を入れる。
 	// 呼び出し元の『引数』を引き継がないよう、使わない関数でも消しておく。
-	// 配列の生成は『引数』を読む関数だけが負担する。
+	// 配列の生成は『引数』を読む関数 (動的取得を含む) だけが負担する。
 	if index < len(m.usesArgs) && m.usesArgs[index] {
 		f.specials[ir.SpecialArgs] = value.ArrayValue(value.NewArray(args...))
 	} else {
