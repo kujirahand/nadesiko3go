@@ -15,6 +15,12 @@ import (
 
 // Context is what a command may reach while it runs: the host for output and
 // the system variables the loops set.
+// EvalContext is implemented by runtimes that can execute nadesiko code
+// given as a string (『ナデシコ』『ナデシコ続』).
+type EvalContext interface {
+	RunDynamic(code string, keepEnv bool) (string, error)
+}
+
 type Context interface {
 	Print(s string)
 	// Write writes without ending the line, for a prompt.
