@@ -57,6 +57,63 @@ func implementations() map[string]Impl {
 		return value.Undefined(), nil
 	}
 	m["コンソール表示"] = m["表示"]
+
+	// --- 動的実行とデバッグ ---
+	evalCommand := func(name string, keepEnv bool) Impl {
+		return func(ctx Context, args []value.Value) (value.Value, error) {
+			ec, ok := ctx.(EvalContext)
+			if !ok {
+				return value.Undefined(), errors.New("この実行環境では『" + name + "』は使えません。")
+			}
+			out, err := ec.RunDynamic(value.ToString(arg(args, 0)), keepEnv)
+			if err != nil {
+				return value.Undefined(), err
+			}
+			return value.String(out), nil
+		}
+	}
+	m["ナデシコ"] = evalCommand("ナデシコ", false)
+	m["ナデシコ続"] = evalCommand("ナデシコ続", true)
+	m["__DEBUG"] = func(ctx Context, _ []value.Value) (value.Value, error) {
+		// 本家は sys 全体を console.log に出すが、Go版では出さない
+		ctx.SetCommandState("__DEBUG", value.Bool(true))
+		return value.Undefined(), nil
+	}
+	m["__DEBUG_BP_WAIT"] = func(ctx Context, args []value.Value) (value.Value, error) {
+		line := arg(args, 0)
+		lineNum := value.ToNumber(line)
+		hit := false
+		if value.ToBool(ctx.SysVar("__DEBUG強制待機")) {
+			ctx.SetSysVar("__DEBUG強制待機", value.Number(0))
+			hit = true
+		}
+		if a, ok := ctx.SysVar("__DEBUGブレイクポイント一覧").Array(); ok {
+			for i := 0; i < a.Len(); i++ {
+				if value.ToNumber(a.Get(i)) == lineNum {
+					hit = true
+					break
+				}
+			}
+		}
+		if !hit {
+			return line, nil
+		}
+		if value.ToString(ctx.SysVar("プラグイン名")) != "メイン" {
+			return line, nil
+		}
+		// エディタ連携がない環境で無限に止まらないよう、最大10秒相当で打ち切る
+		for i := 0; i < 100; i++ {
+			flag := ctx.SysVar("__DEBUG待機フラグ")
+			if flag.Kind() == value.KindNumber && value.ToNumber(flag) == 1 {
+				ctx.SetSysVar("__DEBUG待機フラグ", value.Number(0))
+				return line, nil
+			}
+			if err := ctx.Wait(0.1); err != nil {
+				return value.Undefined(), err
+			}
+		}
+		return line, nil
+	}
 	m["表示ログクリア"] = func(ctx Context, _ []value.Value) (value.Value, error) {
 		ctx.SetSysVar("表示ログ", value.String(""))
 		return value.Undefined(), nil

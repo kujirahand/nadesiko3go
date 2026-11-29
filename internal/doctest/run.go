@@ -29,9 +29,9 @@ type Result struct {
 }
 
 // omittedCommands are commands intentionally outside the Go backend. The JS
-// commands depend on the TypeScript runtime's JavaScript environment, and the
-// self-evaluation commands are explicitly omitted from this implementation.
+// commands depend on the TypeScript runtime's JavaScript environment.
 // Report these separately so they are never mistaken for executed tests.
+// (『ナデシコ』『ナデシコ続』は #564 で実装したため省略対象から外した。)
 var omittedCommands = []struct {
 	marker string
 	name   string
@@ -40,9 +40,6 @@ var omittedCommands = []struct {
 	{marker: "JS関数実行", name: "JS関数実行"},
 	{marker: "JSメソッド実行", name: "JSメソッド実行"},
 	{marker: "JS:", name: "JSコード"},
-	{marker: "をナデシコ", name: "ナデシコ"},
-	{marker: "ナデシコ続ける", name: "ナデシコ続"},
-	{marker: "ナデシコする", name: "ナデシコ"},
 }
 
 // SkipReason は、内蔵VMが実行しないサンプルならその理由を返す。

@@ -67,6 +67,13 @@ type VM struct {
 	// 線形探索せずに停止時の解放ができる。
 	timerCallbacks map[host.TimerID]host.CallbackID
 
+	// dynGlobals は動的実行（『ナデシコ続』）で新規作成された大域変数の共有先。
+	dynGlobals map[string]*value.Cell
+	// evalDepth は動的実行の入れ子深さ。
+	evalDepth int
+	// carrySore は動的実行の子VMの主処理へ『それ』を引き継ぐ一時置き場。
+	carrySore *value.Value
+
 	current            *frame
 	pendingTimerTarget float64
 	bokanPath          string
@@ -236,6 +243,7 @@ func New(prog *ir.Program, registry *stdlib.Registry, h Host, options Options) *
 		options:        options,
 		bokanPath:      bokan,
 		currentPos:     -1,
+		dynGlobals:     map[string]*value.Cell{},
 	}
 	// システム値の初期値。『それ』は空文字列、残りはstdlibの定数に従う。
 	for id := ir.Special(0); id < ir.SpecialCount; id++ {
@@ -607,7 +615,13 @@ func (m *VM) callClosure(index int, captured []*value.Cell, args []value.Value) 
 		}
 	}
 
-	f.specials[ir.SpecialSore] = value.String("")
+	prev := m.current
+	if m.carrySore != nil && prev == nil && index == m.prog.Main {
+		f.specials[ir.SpecialSore] = *m.carrySore
+		m.carrySore = nil
+	} else {
+		f.specials[ir.SpecialSore] = value.String("")
+	}
 	// 『引数』は宣言の個数に関わらず、渡された実引数すべての複写を入れる。
 	// 呼び出し元の『引数』を引き継がないよう、使わない関数でも消しておく。
 	// 配列の生成は『引数』を読む関数だけが負担する。
@@ -620,7 +634,6 @@ func (m *VM) callClosure(index int, captured []*value.Cell, args []value.Value) 
 		f.specials[ir.SpecialTarget] = value.Number(m.pendingTimerTarget)
 		m.pendingTimerTarget = 0
 	}
-	prev := m.current
 	m.current = f
 	defer func() {
 		// 最上位の呼び出しが終わったら、フレーム系システム値の最終値を
