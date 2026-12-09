@@ -15,8 +15,12 @@ import (
 
 // Issue #424: FIFO は特殊ファイルとして直接書き込む。
 // 一時ファイルも rename も使わないので、読み手に有効な ZIP が流れ、FIFO のまま残る。
-// (FIFO は読み手が現れるまで open がブロックするため、実行時は
-// go test -timeout で外側から守る前提)
+// 読み手 goroutine 内で通常の open をすると、createZip の O_RDWR が先に完了して
+// 書き終える競合があるため、読み端を先に開いてから createZip を呼ぶ。
+// 読み端は O_NONBLOCK で開く（書き手がなくても即座に成功する）。ただし
+// 書き手が1つもない状態で読み始めると即 EOF になってしまうため、ダミーの
+// 書き端も先に開いて保持し、createZip の書き込みが終わってから閉じる。
+// これで読み手は「データ→書き手がすべて閉じる→EOF」の順序を必ず観測できる。
 func TestCreateZipFIFOWritesDirectly(t *testing.T) {
 	dir := t.TempDir()
 	fifo := filepath.Join(dir, "out.fifo")
@@ -25,24 +29,35 @@ func TestCreateZipFIFOWritesDirectly(t *testing.T) {
 	}
 	src := makeZipInput(t)
 
+	f, err := os.OpenFile(fifo, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatalf("FIFO の読み端を開けません: %v", err)
+	}
+	// 読み端が開いているので、書き端の O_NONBLOCK オープンも即座に成功する。
+	dummy, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		f.Close()
+		t.Fatalf("FIFO のダミー書き端を開けません: %v", err)
+	}
+
 	type readResult struct {
 		data []byte
 		err  error
 	}
 	done := make(chan readResult, 1)
 	go func() {
-		f, err := os.Open(fifo)
-		if err != nil {
-			done <- readResult{err: err}
-			return
-		}
 		defer f.Close()
 		data, err := io.ReadAll(f)
 		done <- readResult{data: data, err: err}
 	}()
 
-	if err := createZip(src, fifo); err != nil {
-		t.Fatalf("FIFO への圧縮が失敗しました: %v", err)
+	createErr := createZip(src, fifo)
+	// createZip 自身の書き端は閉じられている。ダミーを閉じると読み手が EOF を観測できる。
+	if err := dummy.Close(); err != nil && createErr == nil {
+		createErr = err
+	}
+	if createErr != nil {
+		t.Fatalf("FIFO への圧縮が失敗しました: %v", createErr)
 	}
 	var res readResult
 	select {
