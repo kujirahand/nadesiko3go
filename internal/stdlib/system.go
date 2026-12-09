@@ -363,18 +363,18 @@ func implementations() map[string]Impl {
 	}
 	for _, name := range []string{"お願", "ください", "です"} {
 		m[name] = func(ctx Context, _ []value.Value) (value.Value, error) {
-			level := value.ToNumber(ctx.CommandState("礼節レベル"))
+			level := reisetuLevel(ctx)
 			ctx.SetCommandState("礼節レベル", value.Number(level+1))
 			return value.Undefined(), nil
 		}
 	}
 	m["敬具"] = func(ctx Context, _ []value.Value) (value.Value, error) {
-		level := value.ToNumber(ctx.CommandState("礼節レベル"))
+		level := reisetuLevel(ctx)
 		ctx.SetCommandState("礼節レベル", value.Number(level+100))
 		return value.Undefined(), nil
 	}
 	m["礼節レベル取得"] = func(ctx Context, _ []value.Value) (value.Value, error) {
-		return value.Number(value.ToNumber(ctx.CommandState("礼節レベル"))), nil
+		return value.Number(reisetuLevel(ctx)), nil
 	}
 	m["プラグイン一覧取得"] = func(_ Context, _ []value.Value) (value.Value, error) {
 		return stringsToArray([]string{"plugin_system"}), nil
@@ -428,4 +428,16 @@ func stringsToArray(items []string) value.Value {
 		values[i] = value.String(item)
 	}
 	return value.ArrayValue(value.NewArray(values...))
+}
+
+// reisetuLevel は CommandState の「礼節レベル」を読む。未設定 (Undefined) は
+// 本家 TS 版 (plugin_system.mts の `if (!sys.__reisetu) { sys.__reisetu = 0 }`)
+// に合わせて 0 と扱い、それ以外は value.ToNumber の値を返す。これがないと
+// 敬語命令のレベルが一度も初期化されない限り NaN のままになる。
+func reisetuLevel(ctx Context) float64 {
+	v := ctx.CommandState("礼節レベル")
+	if v.Kind() == value.KindUndefined {
+		return 0
+	}
+	return value.ToNumber(v)
 }
