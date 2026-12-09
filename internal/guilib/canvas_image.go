@@ -20,13 +20,24 @@ import (
 
 // canvasImageRequest は画像読み込みや画面のPNG取得の完了を待つ要求。
 type canvasImageRequest struct {
-	LineWidth   float64   `json:"lineWidth,omitempty"`
-	StrokeColor string    `json:"strokeColor,omitempty"`
-	Handle      int       `json:"handle"`
-	Action      string    `json:"action"`
-	Source      string    `json:"source,omitempty"`
-	Coordinates []float64 `json:"coordinates,omitempty"`
+	Transform   *canvasMatrix `json:"transform,omitempty"`
+	LineWidth   float64       `json:"lineWidth,omitempty"`
+	StrokeColor string        `json:"strokeColor,omitempty"`
+	Handle      int           `json:"handle"`
+	Action      string        `json:"action"`
+	ImageKey    string        `json:"imageKey,omitempty"`
+	Revision    string        `json:"revision,omitempty"`
+	Source      string        `json:"source,omitempty"`
+	Coordinates []float64     `json:"coordinates,omitempty"`
 }
+
+// CanvasImageSource は実行中の画像プラグインを参照するインターフェース。
+type CanvasImageSource interface {
+	CanvasImage(id int64) (image.Image, string, string, bool)
+}
+
+// SetCanvasImageSource はレジストリ作成時に同じ実行の画像プラグインを接続する。
+func (p *Plugin) SetCanvasImageSource(source CanvasImageSource) { p.images = source }
 
 func (p *Plugin) prepareCanvasRequest(name string, target value.Value, request canvasImageRequest) (canvasImageRequest, error) {
 	h, err := handleValue(target)
@@ -40,6 +51,7 @@ func (p *Plugin) prepareCanvasRequest(name string, target value.Value, request c
 	}
 	if err == nil {
 		request.LineWidth, request.StrokeColor = node.canvasStroke()
+		request.Transform = node.canvasTransform
 	}
 	p.screen.mu.Unlock()
 	if err != nil {
@@ -54,6 +66,10 @@ func (p *Plugin) requestCanvas(ctx stdlib.Context, name string, target value.Val
 	if err != nil {
 		return "", err
 	}
+	return requestPreparedCanvas(ctx, name, request)
+}
+
+func requestPreparedCanvas(ctx stdlib.Context, name string, request canvasImageRequest) (string, error) {
 	gui, ok := ctx.(stdlib.GUIRequestContext)
 	if !ok {
 		return "", fmt.Errorf("『%s』はgonako-guiのウィンドウモードで実行してください。", name)
@@ -85,7 +101,17 @@ func (p *Plugin) cmdCanvasImageDraw(ctx stdlib.Context, args []value.Value) (val
 		}
 		request.Coordinates = append(request.Coordinates, n)
 	}
-	name := value.ToString(arg(args, 1))
+	source := arg(args, 1)
+	if id, ok := source.Number(); ok {
+		if id < 1 || id > (1<<53)-1 || id != math.Trunc(id) || math.IsNaN(id) {
+			return value.Undefined(), fmt.Errorf("『キャンバス画像描画』の画像IDには正の整数を指定してください。")
+		}
+		return value.Undefined(), p.drawMemoryImage(ctx, request, int64(id))
+	}
+	name, ok := source.String()
+	if !ok {
+		return value.Undefined(), fmt.Errorf("『キャンバス画像描画』にはファイル名または画像IDを指定してください。")
+	}
 	var data []byte
 	if ctx != nil {
 		data, ok = ctx.ReadResource(name)
@@ -105,8 +131,32 @@ func (p *Plugin) cmdCanvasImageDraw(ctx stdlib.Context, args []value.Value) (val
 	}
 	mime := "image/" + format
 	request.Source = "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
-	_, err = p.requestCanvas(ctx, "キャンバス画像描画", arg(args, 0), request)
+	_, err = requestPreparedCanvas(ctx, "キャンバス画像描画", request)
 	return value.Undefined(), err
+}
+
+// drawMemoryImage は画像がWebViewのキャッシュにない場合だけPNGを送信する。
+func (p *Plugin) drawMemoryImage(ctx stdlib.Context, request canvasImageRequest, id int64) error {
+	const name = "キャンバス画像描画"
+	if p.images == nil {
+		return fmt.Errorf("『%s』では画像IDを使用できません。", name)
+	}
+	img, key, revision, ok := p.images.CanvasImage(id)
+	if !ok {
+		return fmt.Errorf("『%s』で指定された画像ID %d は開かれていません。", name, id)
+	}
+	request.Action, request.ImageKey, request.Revision = "memoryImage", key, revision
+	answer, err := requestPreparedCanvas(ctx, name, request)
+	if err != nil || answer != "cache-miss" {
+		return err
+	}
+	var data bytes.Buffer
+	if err := png.Encode(&data, img); err != nil {
+		return fmt.Errorf("『%s』の画像をPNGに変換できません: %w", name, err)
+	}
+	request.Source = "data:image/png;base64," + base64.StdEncoding.EncodeToString(data.Bytes())
+	_, err = requestPreparedCanvas(ctx, name, request)
+	return err
 }
 
 func (p *Plugin) cmdCanvasImageSave(ctx stdlib.Context, args []value.Value) (value.Value, error) {

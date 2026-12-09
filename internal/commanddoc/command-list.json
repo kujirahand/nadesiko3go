@@ -4132,6 +4132,29 @@
     "docUrl": "https://nadesi.com/v3/doc/index.php?plugin_system%2F%E3%82%AD%E3%83%A3%E3%83%B3%E3%82%BB%E3%83%AB"
   },
   {
+    "name": "キャンバスフォント設定",
+    "type": "func",
+    "josi": [
+      [
+        "に",
+        "の",
+        "へ"
+      ],
+      [
+        "を"
+      ]
+    ],
+    "plugin": "gonako",
+    "category": "GUI",
+    "desc": "キャンバスごとの文字サイズまたはCSSフォントを設定する",
+    "template": "【A】に【B】をキャンバスフォント設定",
+    "yomi": "きゃんばすふぉんとせってい",
+    "file": "internal/guilib/guilib.go",
+    "line": 231,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/guilib/guilib.go#L231",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2F%E3%82%AD%E3%83%A3%E3%83%B3%E3%83%90%E3%82%B9%E3%83%95%E3%82%A9%E3%83%B3%E3%83%88%E8%A8%AD%E5%AE%9A"
+  },
+  {
     "name": "キャンバス作成",
     "type": "func",
     "josi": [
@@ -4195,6 +4218,185 @@
     "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2F%E3%82%AD%E3%83%A3%E3%83%B3%E3%83%90%E3%82%B9%E5%A1%97%E8%89%B2%E8%A8%AD%E5%AE%9A"
   },
   {
+    "name": "キャンバス多角形描画",
+    "type": "func",
+    "josi": [
+      [
+        "の"
+      ],
+      [
+        "へ",
+        "に"
+      ]
+    ],
+    "plugin": "gonako",
+    "category": "GUI",
+    "desc": "座標の配列から閉じた多角形を描画する",
+    "template": "【A】の【B】へキャンバス多角形描画",
+    "yomi": "きゃんばすたかっけいびょうが",
+    "file": "internal/guilib/guilib.go",
+    "line": 226,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/guilib/guilib.go#L226",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2F%E3%82%AD%E3%83%A3%E3%83%B3%E3%83%90%E3%82%B9%E5%A4%9A%E8%A7%92%E5%BD%A2%E6%8F%8F%E7%94%BB"
+  },
+  {
+    "name": "キャンバス描画回転",
+    "type": "func",
+    "josi": [
+      [
+        "に",
+        "へ"
+      ],
+      [
+        "を"
+      ]
+    ],
+    "plugin": "gonako",
+    "category": "GUI",
+    "desc": "座標変換に度単位の回転を追加する",
+    "template": "【A】に【B】をキャンバス描画回転",
+    "yomi": "きゃんばすびょうがかいてん",
+    "file": "internal/guilib/guilib.go",
+    "line": 246,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/guilib/guilib.go#L246",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2F%E3%82%AD%E3%83%A3%E3%83%B3%E3%83%90%E3%82%B9%E6%8F%8F%E7%94%BB%E5%9B%9E%E8%BB%A2"
+  },
+  {
+    "name": "キャンバス描画変換マトリクス設定",
+    "type": "func",
+    "josi": [
+      [
+        "に",
+        "へ"
+      ],
+      [
+        "を"
+      ]
+    ],
+    "plugin": "gonako",
+    "category": "GUI",
+    "desc": "座標変換を6要素の行列で置き換える",
+    "template": "【A】に【B】をキャンバス描画変換マトリクス設定",
+    "yomi": "きゃんばすびょうがへんかんまとりくすせってい",
+    "file": "internal/guilib/guilib.go",
+    "line": 256,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/guilib/guilib.go#L256",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2F%E3%82%AD%E3%83%A3%E3%83%B3%E3%83%90%E3%82%B9%E6%8F%8F%E7%94%BB%E5%A4%89%E6%8F%9B%E3%83%9E%E3%83%88%E3%83%AA%E3%82%AF%E3%82%B9%E8%A8%AD%E5%AE%9A"
+  },
+  {
+    "name": "キャンバス描画変換マトリクス追加",
+    "type": "func",
+    "josi": [
+      [
+        "に",
+        "へ"
+      ],
+      [
+        "を"
+      ]
+    ],
+    "plugin": "gonako",
+    "category": "GUI",
+    "desc": "現在の座標変換に6要素の行列を右から掛ける",
+    "template": "【A】に【B】をキャンバス描画変換マトリクス追加",
+    "yomi": "きゃんばすびょうがへんかんまとりくすついか",
+    "file": "internal/guilib/guilib.go",
+    "line": 261,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/guilib/guilib.go#L261",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2F%E3%82%AD%E3%83%A3%E3%83%B3%E3%83%90%E3%82%B9%E6%8F%8F%E7%94%BB%E5%A4%89%E6%8F%9B%E3%83%9E%E3%83%88%E3%83%AA%E3%82%AF%E3%82%B9%E8%BF%BD%E5%8A%A0"
+  },
+  {
+    "name": "キャンバス描画拡大",
+    "type": "func",
+    "josi": [
+      [
+        "に",
+        "へ"
+      ],
+      [
+        "を"
+      ]
+    ],
+    "plugin": "gonako",
+    "category": "GUI",
+    "desc": "座標変換に[横倍率,縦倍率]を追加する",
+    "template": "【A】に【B】をキャンバス描画拡大",
+    "yomi": "きゃんばすびょうがかくだい",
+    "file": "internal/guilib/guilib.go",
+    "line": 251,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/guilib/guilib.go#L251",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2F%E3%82%AD%E3%83%A3%E3%83%B3%E3%83%90%E3%82%B9%E6%8F%8F%E7%94%BB%E6%8B%A1%E5%A4%A7"
+  },
+  {
+    "name": "キャンバス描画起点設定",
+    "type": "func",
+    "josi": [
+      [
+        "の"
+      ],
+      [
+        "へ",
+        "に"
+      ]
+    ],
+    "plugin": "gonako",
+    "category": "GUI",
+    "desc": "座標変換に[X,Y]の平行移動を追加する",
+    "template": "【A】の【B】へキャンバス描画起点設定",
+    "yomi": "きゃんばすびょうがきてんせってい",
+    "file": "internal/guilib/guilib.go",
+    "line": 241,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/guilib/guilib.go#L241",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2F%E3%82%AD%E3%83%A3%E3%83%B3%E3%83%90%E3%82%B9%E6%8F%8F%E7%94%BB%E8%B5%B7%E7%82%B9%E8%A8%AD%E5%AE%9A"
+  },
+  {
+    "name": "キャンバス文字描画",
+    "type": "func",
+    "josi": [
+      [
+        "の"
+      ],
+      [
+        "へ",
+        "に"
+      ],
+      [
+        "を"
+      ]
+    ],
+    "plugin": "gonako",
+    "category": "GUI",
+    "desc": "座標[X,Y]に指定した文字列を描画する",
+    "template": "【A】の【B】へ【C】をキャンバス文字描画",
+    "yomi": "きゃんばすもじびょうが",
+    "file": "internal/guilib/guilib.go",
+    "line": 236,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/guilib/guilib.go#L236",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2F%E3%82%AD%E3%83%A3%E3%83%B3%E3%83%90%E3%82%B9%E6%96%87%E5%AD%97%E6%8F%8F%E7%94%BB"
+  },
+  {
+    "name": "キャンバス楕円描画",
+    "type": "func",
+    "josi": [
+      [
+        "の"
+      ],
+      [
+        "へ",
+        "に"
+      ]
+    ],
+    "plugin": "gonako",
+    "category": "GUI",
+    "desc": "楕円を中心・半径とオプションの弧で描画する",
+    "template": "【A】の【B】へキャンバス楕円描画",
+    "yomi": "きゃんばすだえんびょうが",
+    "file": "internal/guilib/guilib.go",
+    "line": 221,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/guilib/guilib.go#L221",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2F%E3%82%AD%E3%83%A3%E3%83%B3%E3%83%90%E3%82%B9%E6%A5%95%E5%86%86%E6%8F%8F%E7%94%BB"
+  },
+  {
     "name": "キャンバス消去",
     "type": "func",
     "josi": [
@@ -4253,12 +4455,12 @@
     ],
     "plugin": "gonako",
     "category": "GUI",
-    "desc": "canvasへ画像ファイルを座標[X,Y]または[X,Y,幅,高さ]で描画する",
+    "desc": "canvasへ画像ファイルまたはメモリ上の画像IDを座標[X,Y]または[X,Y,幅,高さ]で描画する",
     "template": "【A】に【B】を【C】でキャンバス画像描画",
     "yomi": "きゃんばすがぞうびょうが",
     "file": "internal/guilib/guilib.go",
-    "line": 220,
-    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/guilib/guilib.go#L220",
+    "line": 266,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/guilib/guilib.go#L266",
     "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2F%E3%82%AD%E3%83%A3%E3%83%B3%E3%83%90%E3%82%B9%E7%94%BB%E5%83%8F%E6%8F%8F%E7%94%BB"
   },
   {

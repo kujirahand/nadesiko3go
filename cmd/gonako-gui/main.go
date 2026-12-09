@@ -52,15 +52,20 @@ func guiPlugins() []stdlib.Plugin {
 	return guiPluginsWith(guilib.New())
 }
 
-func guiPluginsWith(guiPlugin stdlib.Plugin) []stdlib.Plugin {
+func guiPluginsWith(guiPlugin *guilib.Plugin) []stdlib.Plugin {
+	images := imagelib.New()
+	guiPlugin.SetCanvasImageSource(images)
 	return []stdlib.Plugin{
 		nodelib.New(), csvlib.New(), mathlib.New(), sqlitelib.New(),
-		officelib.New(), pdflib.New(), imagelib.New(), tomllib.New(), inilib.New(), guiPlugin,
+		officelib.New(), pdflib.New(), images, tomllib.New(), inilib.New(), guiPlugin,
 	}
 }
 
 func init() {
-	vm.RegisterPlugin(sqlitelib.New(), officelib.New(), pdflib.New(), imagelib.New(), guilib.New())
+	images := imagelib.New()
+	gui := guilib.New()
+	gui.SetCanvasImageSource(images)
+	vm.RegisterPlugin(sqlitelib.New(), officelib.New(), pdflib.New(), images, gui)
 }
 
 // RunResult is the JSON structure returned to JavaScript after execution.
