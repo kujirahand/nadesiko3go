@@ -39,6 +39,15 @@ func TestCreateZipFIFOWritesDirectly(t *testing.T) {
 		f.Close()
 		t.Fatalf("FIFO のダミー書き端を開けません: %v", err)
 	}
+	// O_NONBLOCK は開くときを待たせないためだけに使う。macOS の Go は FIFO を
+	// ポーラー (kqueue) に載せないので、非ブロッキングのまま読むと、データが
+	// まだ無いときに EAGAIN (resource temporarily unavailable) がそのまま返る。
+	// 読む前にブロッキングへ戻し、データか EOF が来るまで待つようにする。
+	if err := syscall.SetNonblock(int(f.Fd()), false); err != nil {
+		dummy.Close()
+		f.Close()
+		t.Fatalf("FIFO の読み端をブロッキングにできません: %v", err)
+	}
 
 	type readResult struct {
 		data []byte
