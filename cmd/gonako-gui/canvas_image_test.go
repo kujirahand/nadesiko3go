@@ -10,8 +10,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/kujirahand/nadesiko3go/internal/guilib"
 )
 
 func canvasPNG(t *testing.T) string {
@@ -237,5 +241,163 @@ func TestCanvasImageSaveTransparency(t *testing.T) {
 				t.Fatalf("保存色=%d,%d,%d,%d", r, g, b, a)
 			}
 		})
+	}
+}
+
+// メモリ画像の描画は同じIDを再利用し、変更があった時だけ新しいPNGを送る。
+func TestCanvasMemoryImageAndTransforms(t *testing.T) {
+	const program = `絵=[80,80]のキャンバス作成
+別絵=[80,80]のキャンバス作成
+画像ID=[2,2]の画像新規作成
+[0,0]を「#FF0000」に画像点設定
+絵の[10,20]へキャンバス描画起点設定
+絵に[2,3]をキャンバス描画拡大
+絵の[10,10,3,4]へキャンバス楕円描画
+絵の[[0,0],[6,0],[0,6]]へキャンバス多角形描画
+絵に24をキャンバスフォント設定
+絵の[5,6]へ「日本語」をキャンバス文字描画
+別絵の[1,2]へ「別の絵」をキャンバス文字描画
+回数=0
+画像更新=関数()
+  回数=回数+1
+  もし、回数=1ならば
+    絵に画像IDを[0,0]でキャンバス画像描画
+  ここまで
+  もし、回数=2ならば
+    別絵に画像IDを[5,5,6,6]でキャンバス画像描画
+  ここまで
+  もし、回数=3ならば
+    [0,0]を「#0000FF」に画像点設定
+    絵に画像IDを[2,2]でキャンバス画像描画
+    絵をキャンバス消去
+    全タイマー停止
+  ここまで
+ここまで
+画像更新を0.02秒毎`
+	session := &guiSession{}
+	id := session.start(program, "memory-canvas.nako3", true, nil, nil)
+	c := newAsyncCollector(session, id)
+	var operations []guilib.Operation
+	nextDialog := func() AsyncRunStatus {
+		until := time.Now().Add(2 * time.Second)
+		for time.Now().Before(until) {
+			status := c.poll()
+			if status.Dialog != nil {
+				return status
+			}
+			if status.Done {
+				if status.Result == nil || !status.Result.OK {
+					t.Fatalf("実行結果: %#v", status.Result)
+				}
+				operations = append(operations, c.ops...)
+				time.Sleep(25 * time.Millisecond)
+				started := session.startPump(id)
+				if started.Error != "" {
+					t.Fatal(started.Error)
+				}
+				c = newAsyncCollector(session, started.RunID)
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatal("タイマーの描画要求がありません")
+		return AsyncRunStatus{}
+	}
+	type requestType struct {
+		ImageKey, Revision, Action, Source string
+		Coordinates, Transform             []float64
+		Handle                             int
+	}
+	var key, revision string
+	var requests []json.RawMessage
+	for step, miss := range []bool{true, false, false, true, false} {
+		status := nextDialog()
+		var req requestType
+		if err := json.Unmarshal([]byte(status.Dialog.Message), &req); err != nil {
+			t.Fatal(err)
+		}
+		if req.Action != "memoryImage" || req.ImageKey == "" || req.Revision == "" {
+			t.Fatalf("要求 %d: %#v", step, req)
+		}
+		if step == 0 {
+			key, revision = req.ImageKey, req.Revision
+		}
+		if req.ImageKey != key || (step < 3) != (req.Revision == revision) {
+			t.Fatalf("画像のキャッシュ識別子: %#v", req)
+		}
+		if step == 2 {
+			if req.Handle != 2 || req.Transform != nil || !slices.Equal(req.Coordinates, []float64{5, 5, 6, 6}) {
+				t.Fatalf("別絵への描画: %#v", req)
+			}
+		} else if req.Handle != 1 || !slices.Equal(req.Transform, []float64{2, 0, 0, 3, 10, 20}) {
+			t.Fatalf("絵の変換: %#v", req)
+		}
+		answer := ""
+		if miss {
+			answer = "cache-miss"
+		}
+		if step == 1 || step == 4 {
+			if !strings.HasPrefix(req.Source, "data:image/png;base64,") {
+				t.Fatal("PNGが送られていません")
+			}
+			bytesPNG, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(req.Source, "data:image/png;base64,"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			img, err := png.Decode(bytes.NewReader(bytesPNG))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r, g, b, a := img.At(0, 0).RGBA()
+			if a != 65535 || g != 0 || (step == 1 && (r != 65535 || b != 0)) || (step == 4 && (b != 65535 || r != 0)) {
+				t.Fatalf("画素の色が不正です: %d %d %d %d", r, g, b, a)
+			}
+			_, _, _, alpha := img.At(1, 1).RGBA()
+			if alpha != 0 {
+				t.Fatal("透過が失われました")
+			}
+		} else if req.Source != "" {
+			t.Fatal("キャッシュ確認時に画像を送りました")
+		}
+		requests = append(requests, json.RawMessage(status.Dialog.Message))
+		if !session.resolveDialog(c.runID, status.Dialog.ID, answer, true) {
+			t.Fatal("要求の応答に失敗")
+		}
+	}
+	done := waitForAsyncDone(t, c)
+	if done.Result == nil || !done.Result.OK {
+		t.Fatalf("実行結果: %#v", done.Result)
+	}
+	var actions []string
+	for _, op := range append(operations, c.ops...) {
+		if op.Canvas == nil {
+			continue
+		}
+		actions = append(actions, op.Canvas.Action)
+		switch op.Canvas.Action {
+		case "text":
+			if op.Handle == 1 && (op.Canvas.Font != "24px sans-serif" || op.Canvas.Text != "日本語" || op.Canvas.Transform == nil) {
+				t.Fatalf("文字の設定: %#v", op.Canvas)
+			}
+			if op.Handle == 2 && (op.Canvas.Font != "" || op.Canvas.Transform != nil) {
+				t.Fatalf("別絵に設定が漏れました: %#v", op.Canvas)
+			}
+		case "clear":
+			if op.Canvas.Transform != nil {
+				t.Fatal("消去に変換が適用されました")
+			}
+		}
+	}
+	if !slices.Equal(actions, []string{"ellipse", "polygon", "text", "text", "clear"}) {
+		t.Fatalf("描画操作=%v", actions)
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("画面側の検証にはNode.jsが必要です")
+	}
+	payload, _ := json.Marshal(requests)
+	cmd := exec.Command(node, "testdata/canvas-memory-regression.cjs")
+	cmd.Stdin = bytes.NewReader(payload)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("画面側のキャッシュ: %v\n%s", err, output)
 	}
 }

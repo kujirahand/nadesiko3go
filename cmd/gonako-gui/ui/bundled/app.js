@@ -231,6 +231,7 @@ function apply(ops) {
       ctx.strokeStyle = drawing.strokeColor || '#000000';
       ctx.fillStyle = drawing.fillColor || '#000000';
       ctx.lineWidth = drawing.lineWidth || 1;
+      if (drawing.transform) ctx.setTransform(...drawing.transform);
       if (drawing.action === 'clear') {
         ctx.clearRect(0, 0, e.width, e.height);
       } else if (drawing.action === 'line') {
@@ -246,6 +247,22 @@ function apply(ops) {
         ctx.arc(c[0], c[1], c[2], 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+      } else if (drawing.action === 'ellipse') {
+        ctx.beginPath();
+        ctx.ellipse(...c, !!drawing.counterclockwise);
+        ctx.fill();
+        ctx.stroke();
+      } else if (drawing.action === 'polygon') {
+        ctx.beginPath();
+        ctx.moveTo(c[0], c[1]);
+        for (let i = 2; i < c.length; i += 2) ctx.lineTo(c[i], c[i + 1]);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (drawing.action === 'text') {
+        ctx.font = '10px sans-serif';
+        if (drawing.font) ctx.font = drawing.font;
+        ctx.fillText(drawing.text || '', c[0], c[1]);
       }
       ctx.restore();
     } else if (o.type === 'focus') {
@@ -263,13 +280,42 @@ async function handleCanvasRequest(message) {
     if (request.action === 'save') {
       return { text: canvas.toDataURL('image/png'), accepted: true };
     }
-    if (request.action !== 'image') throw new Error('キャンバスの要求が不正です。');
-    const image = new Image();
-    await new Promise((resolve, reject) => {
-      image.onload = resolve;
-      image.onerror = () => reject(new Error('画像を読み込めませんでした。'));
-      image.src = request.source;
-    });
+    const memory = request.action === 'memoryImage';
+    if (!memory && request.action !== 'image') throw new Error('キャンバスの要求が不正です。');
+    let image;
+    let cache;
+    if (memory) {
+      cache = handleCanvasRequest.memoryImages ||= new Map();
+      const hit = cache.get(request.imageKey);
+      if (hit && hit.revision === request.revision) {
+        image = hit.image;
+        cache.delete(request.imageKey);
+        cache.set(request.imageKey, hit);
+      } else if (!request.source) {
+        return { text: 'cache-miss', accepted: true };
+      }
+    }
+    if (!image) {
+      image = new Image();
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error('画像を読み込めませんでした。'));
+        image.src = request.source;
+      });
+      if (memory) {
+        // 以前の版は置き換え、最近使った画像だけを残す。
+        cache.delete(request.imageKey);
+        cache.set(request.imageKey, { revision: request.revision, image });
+        let pixels = 0;
+        for (const entry of cache.values()) pixels += entry.image.naturalWidth * entry.image.naturalHeight;
+        while (cache.size > 32 || (cache.size > 1 && pixels > 16_777_216)) {
+          const first = cache.keys().next().value;
+          const evicted = cache.get(first).image;
+          pixels -= evicted.naturalWidth * evicted.naturalHeight;
+          cache.delete(first);
+        }
+      }
+    }
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('キャンバスに描画できません。');
     ctx.save();
@@ -277,9 +323,10 @@ async function handleCanvasRequest(message) {
       ctx.strokeStyle = '#000000';
       ctx.strokeStyle = request.strokeColor || '#000000';
       ctx.lineWidth = request.lineWidth || 1;
+      if (request.transform) ctx.setTransform(...request.transform);
       ctx.drawImage(image, ...request.coordinates);
       const [x, y, width = image.naturalWidth, height = image.naturalHeight] = request.coordinates;
-      ctx.strokeRect(x, y, width, height);
+      if (!memory) ctx.strokeRect(x, y, width, height);
     } finally {
       ctx.restore();
     }

@@ -75,6 +75,9 @@ type screenNode struct {
 	// また、html を空にする変更（テキスト変更・HTML変更）では dom も必ず nil にし、
 	// 「空の保持文字列＋生きた dom」という状態を作らないこと。
 	dom *html.Node
+
+	canvasFont      string
+	canvasTransform *canvasMatrix
 }
 
 type eventBinding struct {

@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/kujirahand/nadesiko3go/internal/lexer"
 	"github.com/kujirahand/nadesiko3go/internal/stdlib"
@@ -28,16 +29,22 @@ import (
 	"golang.org/x/image/math/fixed"
 )
 
-type canvas struct{ img *image.RGBA }
+type canvas struct {
+	img      *image.RGBA
+	revision uint64
+}
+
+var nextImageStore atomic.Uint64
 
 // Plugin owns images for one runtime.
 type Plugin struct {
 	images map[int64]*canvas
 	active int64
 	next   int64
+	store  uint64
 }
 
-func New() *Plugin { return &Plugin{images: map[int64]*canvas{}} }
+func New() *Plugin { return &Plugin{images: map[int64]*canvas{}, store: nextImageStore.Add(1)} }
 
 type command struct {
 	josi       [][]string
@@ -162,9 +169,20 @@ func (p *Plugin) open(_ stdlib.Context, args []value.Value) (value.Value, error)
 
 func (p *Plugin) add(img *image.RGBA) value.Value {
 	p.next++
-	p.images[p.next] = &canvas{img: img}
+	p.images[p.next] = &canvas{img: img, revision: 1}
 	p.active = p.next
 	return value.Number(float64(p.next))
+}
+
+// CanvasImage は指定IDの画像とWebViewキャッシュ用の識別子を返す。
+// 返した画像は読み取り専用で、呼び出し中の命令内でのみ使う。
+func (p *Plugin) CanvasImage(id int64) (image.Image, string, string, bool) {
+	c := p.images[id]
+	if c == nil {
+		return nil, "", "", false
+	}
+	key := strconv.FormatUint(p.store, 10) + ":" + strconv.FormatInt(id, 10)
+	return c.img, key, strconv.FormatUint(c.revision, 10), true
 }
 
 func (p *Plugin) selectImage(_ stdlib.Context, args []value.Value) (value.Value, error) {
@@ -229,6 +247,7 @@ func (p *Plugin) fill(_ stdlib.Context, args []value.Value) (value.Value, error)
 		return value.Undefined(), err
 	}
 	draw.Draw(c.img, c.img.Bounds(), &image.Uniform{C: col}, image.Point{}, draw.Src)
+	c.revision++
 	return value.Undefined(), nil
 }
 
@@ -246,6 +265,7 @@ func (p *Plugin) setPixel(_ stdlib.Context, args []value.Value) (value.Value, er
 		return value.Undefined(), err
 	}
 	c.img.SetRGBA(pos[0], pos[1], col)
+	c.revision++
 	return value.Undefined(), nil
 }
 
@@ -279,6 +299,7 @@ func (p *Plugin) line(_ stdlib.Context, args []value.Value) (value.Value, error)
 		return value.Undefined(), err
 	}
 	drawLine(c.img, points[0], points[1], points[2], points[3], col)
+	c.revision++
 	return value.Undefined(), nil
 }
 
@@ -296,6 +317,7 @@ func (p *Plugin) rect(_ stdlib.Context, args []value.Value) (value.Value, error)
 		return value.Undefined(), err
 	}
 	draw.Draw(c.img, image.Rect(r[0], r[1], r[0]+r[2], r[1]+r[3]), &image.Uniform{C: col}, image.Point{}, draw.Src)
+	c.revision++
 	return value.Undefined(), nil
 }
 
@@ -322,6 +344,7 @@ func (p *Plugin) circle(_ stdlib.Context, args []value.Value) (value.Value, erro
 			c.img.SetRGBA(v[0]+x, v[1]+y, col)
 		}
 	}
+	c.revision++
 	return value.Undefined(), nil
 }
 
@@ -374,6 +397,7 @@ func (p *Plugin) text(_ stdlib.Context, args []value.Value) (value.Value, error)
 	}
 	drawer := &font.Drawer{Dst: c.img, Src: image.NewUniform(col), Face: face, Dot: fixed.P(x, y)}
 	drawer.DrawString(value.ToString(arg(args, 0)))
+	c.revision++
 	return value.Undefined(), nil
 }
 
@@ -392,6 +416,7 @@ func (p *Plugin) resize(_ stdlib.Context, args []value.Value) (value.Value, erro
 	dst := image.NewRGBA(image.Rect(0, 0, size[0], size[1]))
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), c.img, c.img.Bounds(), draw.Src, nil)
 	c.img = dst
+	c.revision++
 	return value.Undefined(), nil
 }
 
@@ -440,6 +465,9 @@ func (p *Plugin) replaceColor(_ stdlib.Context, args []value.Value) (value.Value
 			}
 			offset += 4
 		}
+	}
+	if replaced > 0 {
+		c.revision++
 	}
 	return value.Number(float64(replaced)), nil
 }
@@ -505,6 +533,9 @@ func (p *Plugin) replaceColors(_ stdlib.Context, args []value.Value) (value.Valu
 			}
 			offset += 4
 		}
+	}
+	if replaced > 0 {
+		c.revision++
 	}
 	return value.Number(float64(replaced)), nil
 }

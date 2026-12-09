@@ -24,6 +24,7 @@ type Plugin struct {
 	dialogs fileDialogs
 	screen  *Screen
 	windows WindowController
+	images  CanvasImageSource
 
 	// DOMスキン設定だけを使うプログラムでは、VMが『DOMスキン』用の
 	// 記憶領域を作らないことがあるため、選択中の名前を控えておく。
@@ -217,7 +218,52 @@ func (p *Plugin) commands() map[string]command {
 			returnNone: true,
 			fn:         p.canvasDraw("キャンバス円描画", "circle", 3),
 		},
-		"キャンバス画像描画": { // @canvasへ画像ファイルを座標[X,Y]または[X,Y,幅,高さ]で描画する // @きゃんばすがぞうびょうが
+		"キャンバス楕円描画": { // @楕円を中心・半径とオプションの弧で描画する // @きゃんばすだえんびょうが
+			josi:       [][]string{{"の"}, {"へ", "に"}},
+			returnNone: true,
+			fn:         p.canvasDraw("キャンバス楕円描画", "ellipse", 0),
+		},
+		"キャンバス多角形描画": { // @座標の配列から閉じた多角形を描画する // @きゃんばすたかっけいびょうが
+			josi:       [][]string{{"の"}, {"へ", "に"}},
+			returnNone: true,
+			fn:         p.canvasDraw("キャンバス多角形描画", "polygon", 0),
+		},
+		"キャンバスフォント設定": { // @キャンバスごとの文字サイズまたはCSSフォントを設定する // @きゃんばすふぉんとせってい
+			josi:       [][]string{{"に", "の", "へ"}, {"を"}},
+			returnNone: true,
+			fn:         p.canvasSetStyle("キャンバスフォント設定", "font"),
+		},
+		"キャンバス文字描画": { // @座標[X,Y]に指定した文字列を描画する // @きゃんばすもじびょうが
+			josi:       [][]string{{"の"}, {"へ", "に"}, {"を"}},
+			returnNone: true,
+			fn:         p.canvasDraw("キャンバス文字描画", "text", 2),
+		},
+		"キャンバス描画起点設定": { // @座標変換に[X,Y]の平行移動を追加する // @きゃんばすびょうがきてんせってい
+			josi:       [][]string{{"の"}, {"へ", "に"}},
+			returnNone: true,
+			fn:         p.canvasSetTransform("キャンバス描画起点設定", "translate"),
+		},
+		"キャンバス描画回転": { // @座標変換に度単位の回転を追加する // @きゃんばすびょうがかいてん
+			josi:       [][]string{{"に", "へ"}, {"を"}},
+			returnNone: true,
+			fn:         p.canvasSetTransform("キャンバス描画回転", "rotate"),
+		},
+		"キャンバス描画拡大": { // @座標変換に[横倍率,縦倍率]を追加する // @きゃんばすびょうがかくだい
+			josi:       [][]string{{"に", "へ"}, {"を"}},
+			returnNone: true,
+			fn:         p.canvasSetTransform("キャンバス描画拡大", "scale"),
+		},
+		"キャンバス描画変換マトリクス設定": { // @座標変換を6要素の行列で置き換える // @きゃんばすびょうがへんかんまとりくすせってい
+			josi:       [][]string{{"に", "へ"}, {"を"}},
+			returnNone: true,
+			fn:         p.canvasSetTransform("キャンバス描画変換マトリクス設定", "set"),
+		},
+		"キャンバス描画変換マトリクス追加": { // @現在の座標変換に6要素の行列を右から掛ける // @きゃんばすびょうがへんかんまとりくすついか
+			josi:       [][]string{{"に", "へ"}, {"を"}},
+			returnNone: true,
+			fn:         p.canvasSetTransform("キャンバス描画変換マトリクス追加", "multiply"),
+		},
+		"キャンバス画像描画": { // @canvasへ画像ファイルまたはメモリ上の画像IDを座標[X,Y]または[X,Y,幅,高さ]で描画する // @きゃんばすがぞうびょうが
 			josi:       [][]string{{"に", "へ"}, {"を"}, {"で"}},
 			returnNone: true,
 			fn:         p.cmdCanvasImageDraw,
