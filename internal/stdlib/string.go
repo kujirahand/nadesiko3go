@@ -63,7 +63,7 @@ func stringImpls(m map[string]Impl) {
 	// --- 部分文字列 ---
 
 	m["文字抜出"] = func(_ Context, a []value.Value) (value.Value, error) {
-		s := str(a, 0)
+		s := validUTF8(str(a, 0))
 		start := int(value.ToNumber(arg(a, 1)))
 		count := int(value.ToNumber(arg(a, 2)))
 		if count <= 0 {
@@ -81,11 +81,11 @@ func stringImpls(m map[string]Impl) {
 	m["文字抜き出"] = m["文字抜出"] // @文字列SのA文字目からCNT文字を抽出する(Aが0未満の時は後ろからA文字目からCNT文字を抽出)(『文字抜出』の別名) // @もじぬきだし
 	m["MID"] = m["文字抜出"]
 	m["文字左部分"] = func(_ Context, a []value.Value) (value.Value, error) {
-		return value.String(sliceByRune(str(a, 0), 0, int(value.ToNumber(arg(a, 1))))), nil
+		return value.String(sliceByRune(validUTF8(str(a, 0)), 0, int(value.ToNumber(arg(a, 1))))), nil
 	}
 	m["LEFT"] = m["文字左部分"]
 	m["文字右部分"] = func(_ Context, a []value.Value) (value.Value, error) {
-		s := str(a, 0)
+		s := validUTF8(str(a, 0))
 		start := runeLen(s) - int(value.ToNumber(arg(a, 1)))
 		if start < 0 {
 			start = 0
@@ -94,7 +94,7 @@ func stringImpls(m map[string]Impl) {
 	}
 	m["RIGHT"] = m["文字右部分"]
 	m["文字挿入"] = func(_ Context, a []value.Value) (value.Value, error) {
-		s := str(a, 0)
+		s := validUTF8(str(a, 0))
 		at := int(value.ToNumber(arg(a, 1)))
 		if at <= 0 {
 			at = 1
@@ -104,7 +104,7 @@ func stringImpls(m map[string]Impl) {
 		return value.String(s[:off] + str(a, 2) + s[off:]), nil
 	}
 	m["文字削除"] = func(_ Context, a []value.Value) (value.Value, error) {
-		s := str(a, 0)
+		s := validUTF8(str(a, 0))
 		start := int(value.ToNumber(arg(a, 1))) - 1
 		count := int(value.ToNumber(arg(a, 2)))
 		if start < 0 {
@@ -545,6 +545,7 @@ func mapRunes(f func(rune) rune) Impl {
 // indexOfRunes reports the 1-based rune position of sub in s, searching from
 // the rune offset from. It reports 0 when sub does not occur.
 func indexOfRunes(s, sub string, from int) int {
+	s = validUTF8(s)
 	if from < 0 {
 		from = 0
 	}
@@ -558,6 +559,15 @@ func indexOfRunes(s, sub string, from int) int {
 		return 0
 	}
 	return from + runeLen(rest[:at]) + 1
+}
+
+// validUTF8 は不正なバイトを U+FFFD に置き換えた文字列を返す。従来の
+// []rune 変換と同じ結果になり、有効な UTF-8 ならコピーせずそのまま返す。
+func validUTF8(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	return string([]rune(s))
 }
 
 // byteOffsetOfRune は s の n 番目(0始まり)のルーンの先頭バイト位置を返す。
