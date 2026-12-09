@@ -11,7 +11,9 @@ import "encoding/json"
 // バージョン6で OpBinaryStoreLocal / OpBinaryStoreGlobal が加わった。
 // バージョン7で OpEnsureArray が加わった。
 // バージョン8で システム変数『引数』(SpecialArgs) が加わった。
-const CurrentVersion = 8
+// バージョン9で 融合命令の取得元 SrcSpecial と、OpBinaryWith /
+// OpBinaryWithStoreLocal / OpCopyToLocal が加わった。
+const CurrentVersion = 9
 
 type Program struct {
 	Version int     `json:"version"`

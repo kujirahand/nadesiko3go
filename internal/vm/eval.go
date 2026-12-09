@@ -137,8 +137,11 @@ func (m *VM) RunDynamic(code string, keepEnv bool) (string, error) {
 // Run は共有しているイベントループを閉じてしまうので使わない。
 func (m *VM) runDynamicMain() (err error) {
 	defer m.enter()()
+	state := m.CallState()
 	defer func() {
 		if r := recover(); r != nil {
+			// 途中の入れ子の呼び出しは後始末をせずに抜けているので戻す (→ callClosure)
+			m.RestoreCallState(state)
 			if _, ok := r.(exitPanic); ok {
 				err = nil
 				return

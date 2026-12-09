@@ -153,6 +153,19 @@ const (
 	// OpEnsureArray は配列をそのまま残し、それ以外の値を一要素配列に包む。
 	// 新しい命令は既存IRの番号を保つため末尾へ追加する。
 	OpEnsureArray
+
+	// OpBinaryWith は左辺をスタックから取り、右辺を取得元から直に読んで
+	// 二項演算し、結果を積む。『Load;Binary』をまとめたもの
+	// (式の途中の結果に変数や定数を足す『(式) + X』の形)。
+	//
+	// A は演算子と右辺の取得元 (→ EncodeBinaryWith)、B は右辺の添字。
+	OpBinaryWith
+	// OpBinaryWithStoreLocal は OpBinaryWith の結果を積まずにローカル C へ
+	// 代入する。『Load;Binary;StoreLocal』をまとめたもの。
+	OpBinaryWithStoreLocal
+	// OpCopyToLocal は取得元 A の B 番目を、スタックを経ずにローカル C へ
+	// 代入する。『Load;StoreLocal』をまとめたもの (変数の写しや定数の代入)。
+	OpCopyToLocal
 )
 
 // BinaryOp identifies the operator an OpBinary instruction applies. The names
@@ -192,6 +205,9 @@ const (
 	SrcLocal              // ローカルセル i
 	SrcCapture            // 捕捉セル i
 	SrcGlobal             // グローバルセル i
+	// SrcSpecial はシステム値 i (『回数』『それ』など)。読み出しは
+	// OpLoadSpecial と同じく、フレーム系はフレームから、それ以外はVMから読む。
+	SrcSpecial
 	// srcCount is how many operand sources there are, for range checks.
 	srcCount
 )
@@ -209,6 +225,8 @@ func (s Src) String() string {
 		return "Capture"
 	case SrcGlobal:
 		return "Global"
+	case SrcSpecial:
+		return "Special"
 	}
 	return "Src?"
 }
@@ -263,6 +281,50 @@ func DecodeJumpBinaryAt(c int32) (op BinaryOp, left, right Src, rightIndex int32
 	op, left, right = DecodeBinaryAt(c)
 	rightIndex = int32(uint32(c) >> binaryAtDstShift & binaryAtIndexMask)
 	return op, left, right, rightIndex
+}
+
+// EncodeBinaryWith packs an operator and the right operand's source into the A
+// operand of OpBinaryWith / OpBinaryWithStoreLocal. The layout is OpBinaryAt's
+// with the left source left as zero, so one decoder serves both.
+func EncodeBinaryWith(op BinaryOp, right Src) int32 {
+	return EncodeBinaryAt(op, 0, right)
+}
+
+// DecodeBinaryWith unpacks what EncodeBinaryWith made.
+func DecodeBinaryWith(a int32) (op BinaryOp, right Src) {
+	op, _, right = DecodeBinaryAt(a)
+	return op, right
+}
+
+// ReadsSpecial reports whether inst reads system value id, either as a plain
+// OpLoadSpecial or as an operand a fused instruction reads in place
+// (SrcSpecial). Anything that scans code for who reads a system value — the
+// VM deciding which functions need 『引数』 built — must go through this, or it
+// misses the reads the peephole pass folded away.
+func ReadsSpecial(inst Inst, id Special) bool {
+	is := func(src Src, index int32) bool { return src == SrcSpecial && index == int32(id) }
+	switch inst.Op {
+	case OpLoadSpecial:
+		return inst.A == int32(id)
+	case OpBinaryAt:
+		_, left, right := DecodeBinaryAt(inst.A)
+		return is(left, inst.B) || is(right, inst.C)
+	case OpBinaryAtStoreLocal:
+		_, left, right, _ := DecodeBinaryAtStoreLocal(inst.A)
+		return is(left, inst.B) || is(right, inst.C)
+	case OpJumpIfBinaryAt, OpJumpIfNotBinaryAt:
+		_, left, right, rightIdx := DecodeJumpBinaryAt(inst.C)
+		return is(left, inst.B) || is(right, rightIdx)
+	case OpIndexGetAt:
+		arrSrc, idxSrc := DecodeIndexGetAt(inst.A)
+		return is(arrSrc, inst.B) || is(idxSrc, inst.C)
+	case OpBinaryWith, OpBinaryWithStoreLocal:
+		_, right := DecodeBinaryWith(inst.A)
+		return is(right, inst.B)
+	case OpCopyToLocal:
+		return is(Src(inst.A), inst.B)
+	}
+	return false
 }
 
 // EncodeIndexGetAt packs container and index sources into A.
@@ -365,6 +427,8 @@ var opNames = map[Op]string{
 	OpJumpIfBinaryAt: "JumpIfBinaryAt", OpJumpIfNotBinaryAt: "JumpIfNotBinaryAt",
 	OpTry: "Try", OpEndTry: "EndTry", OpThrow: "Throw",
 	OpEnsureArray: "EnsureArray",
+	OpBinaryWith:  "BinaryWith", OpBinaryWithStoreLocal: "BinaryWithStoreLocal",
+	OpCopyToLocal: "CopyToLocal",
 }
 
 func (o Op) String() string {

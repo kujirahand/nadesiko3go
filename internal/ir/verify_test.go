@@ -41,6 +41,10 @@ func TestStackDelta(t *testing.T) {
 		{ir.Inst{Op: ir.OpCallValue, B: 2}, 3, -2},
 		{ir.Inst{Op: ir.OpReturn, A: 1}, 1, -1},
 		{ir.Inst{Op: ir.OpReturn, A: 0}, 0, 0},
+		// 左辺をスタックから取り、結果を積む
+		{ir.Inst{Op: ir.OpBinaryWith}, 1, 0},
+		{ir.Inst{Op: ir.OpBinaryWithStoreLocal}, 1, -1},
+		{ir.Inst{Op: ir.OpCopyToLocal}, 0, 0},
 	}
 	for _, tt := range tests {
 		needs, delta := ir.StackDelta(tt.inst)
@@ -282,5 +286,54 @@ func TestValidateCallUserRejectsCapturingFunc(t *testing.T) {
 	err := p.Validate()
 	if err == nil || !strings.Contains(err.Error(), "捕捉を必要とする関数") {
 		t.Fatalf("Validate = %v, want error containing '捕捉を必要とする関数'", err)
+	}
+}
+
+func TestValidateNewFusedInstructions(t *testing.T) {
+	good := program([]ir.Inst{
+		{Op: ir.OpCopyToLocal, A: int32(ir.SrcSpecial), B: int32(ir.SpecialKaisu), C: 0},
+		{Op: ir.OpLoadLocal, A: 0},
+		{Op: ir.OpBinaryWith, A: ir.EncodeBinaryWith(ir.BinAdd, ir.SrcConst), B: 0},
+		{Op: ir.OpBinaryWithStoreLocal, A: ir.EncodeBinaryWith(ir.BinAdd, ir.SrcSpecial), B: int32(ir.SpecialSore), C: 0},
+		{Op: ir.OpReturn, A: 0},
+	}, 1)
+	if err := good.Validate(); err != nil {
+		t.Fatalf("正しい命令列を拒否した: %v", err)
+	}
+
+	bad := []struct {
+		name string
+		code []ir.Inst
+		want string
+	}{
+		{"システム値の番号が範囲外", []ir.Inst{
+			{Op: ir.OpCopyToLocal, A: int32(ir.SrcSpecial), B: int32(ir.SpecialCount), C: 0},
+			{Op: ir.OpReturn, A: 0},
+		}, "範囲外"},
+		{"代入先が範囲外", []ir.Inst{
+			{Op: ir.OpCopyToLocal, A: int32(ir.SrcConst), B: 0, C: 5},
+			{Op: ir.OpReturn, A: 0},
+		}, "代入先"},
+		{"左辺がスタックに無い", []ir.Inst{
+			{Op: ir.OpBinaryWith, A: ir.EncodeBinaryWith(ir.BinAdd, ir.SrcConst), B: 0},
+			{Op: ir.OpReturn, A: 0},
+		}, "足りません"},
+	}
+	for _, tt := range bad {
+		p := program(tt.code, 1)
+		err := p.Validate()
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: err = %v, want %q を含むエラー", tt.name, err, tt.want)
+		}
+	}
+
+	// 定数スロットへの代入は拒否する
+	p := program([]ir.Inst{
+		{Op: ir.OpCopyToLocal, A: int32(ir.SrcConst), B: 0, C: 0},
+		{Op: ir.OpReturn, A: 0},
+	}, 0)
+	p.Funcs[0].ConstVars = []int{0}
+	if err := p.Validate(); err == nil || !strings.Contains(err.Error(), "定数スロット") {
+		t.Errorf("定数スロットへの代入: err = %v", err)
 	}
 }

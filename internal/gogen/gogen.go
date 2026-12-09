@@ -100,6 +100,11 @@ func Generate(prog *ir.Program, opts Options) ([]byte, error) {
 	if err := checkSupported(prog); err != nil {
 		return nil, err
 	}
+	// 型推論が扱わない融合命令は、まとめる前の並びに戻してから生成する (→ unfuse.go)
+	prog, err := unfuseProgram(prog)
+	if err != nil {
+		return nil, err
+	}
 	pkg := opts.Package
 	if pkg == "" {
 		pkg = "main"

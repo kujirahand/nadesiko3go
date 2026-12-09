@@ -8,7 +8,7 @@ package compiler
 // スタックの上げ下げで、それはASTには現れない。AGENTS.md §6 が言うとおり、
 // BenchmarkLoop の時間はディスパッチが約40%、push/pop が約23%を占める。
 //
-// 入れている規則は8つ。命令列を一度なめるだけの1パスで、まとめた結果を
+// 入れている規則は11。命令列を一度なめるだけの1パスで、まとめた結果を
 // もう一度まとめ直すことはしない (そうしてできる並びが今のところない)。
 //
 //	Load;Load;Binary;StoreLocal → BinaryAtStoreLocal 両辺を直に読み直接代入
@@ -16,9 +16,15 @@ package compiler
 //	LoadLocal;Dup;StoreSpecial;Store → StoreSoreAndLocal/Global ループ変数を直に代入
 //	Load;Load;Binary            → BinaryAt          両辺をスタックを経ずに読む
 //	Load;Load;IndexGet 1        → IndexGetAt        配列要素を直に読み出す
+//	Load;Binary;StoreLocal      → BinaryWithStoreLocal (式)+X を直に代入
+//	Load;Binary                 → BinaryWith        (式)+X の X を直に読む
+//	Load;StoreLocal             → CopyToLocal       変数の写し・定数の代入
 //	Binary;StoreLocal/Global    → BinaryStoreLocal/Global 計算結果を直に代入
 //	Dup;StoreSpecial;Pop        → StoreSpecial
 //	Load;Pop                    → (なし)
+//
+// 「Load」は定数・ローカル・捕捉・グローバルに加え、システム値 (『回数』
+// など) の読み出しも含む (ir.SrcSpecial)。どれも読むだけで副作用がない。
 //
 // 下の2つは、命令の呼び出しが必ず戻り値を『それ』に入れる (expr.go の
 // compileCall) ことから来る。文として書かれた呼び出しは結果を使わないので、
@@ -109,6 +115,15 @@ func fuseAt(code []ir.Inst, pc int, targets []bool) ([]ir.Inst, int) {
 	}
 	if inst, ok := fuseStoreSpecial(code, pc, targets); ok {
 		return []ir.Inst{inst}, 3
+	}
+	if inst, ok := fuseBinaryWithStoreLocal(code, pc, targets); ok {
+		return []ir.Inst{inst}, 3
+	}
+	if inst, ok := fuseBinaryWith(code, pc, targets); ok {
+		return []ir.Inst{inst}, 2
+	}
+	if inst, ok := fuseCopyToLocal(code, pc, targets); ok {
+		return []ir.Inst{inst}, 2
 	}
 	if inst, ok := fuseBinaryStore(code, pc, targets); ok {
 		return []ir.Inst{inst}, 2
@@ -244,9 +259,13 @@ func fuseBinary(code []ir.Inst, pc int, targets []bool) (ir.Inst, bool) {
 }
 
 // loadSrc says which fused operand source an instruction is equivalent to.
-// 『それ』を読む OpLoadSpecial は入っていない (→ ir.Src)。
 func loadSrc(inst ir.Inst) (ir.Src, bool) {
 	switch inst.Op {
+	case ir.OpLoadSpecial:
+		if !ir.Special(inst.A).Valid() {
+			return 0, false
+		}
+		return ir.SrcSpecial, true
 	case ir.OpLoadConst:
 		return ir.SrcConst, true
 	case ir.OpLoadLocal:
@@ -366,5 +385,76 @@ func fuseIndexGet(code []ir.Inst, pc int, targets []bool) (ir.Inst, bool) {
 		B:   code[pc].A,
 		C:   code[pc+1].A,
 		Pos: get.Pos,
+	}, true
+}
+
+// fuseBinaryWith matches 『Load;Binary』: the left operand is the result of an
+// expression already on the stack, the right one a plain Load. Only the right
+// one can be read in place, so the left still comes off the stack.
+//
+// 『Load;Load;Binary』 is tried first (fuseAt checks it at the earlier pc), so
+// this only sees the shape where the left operand is computed.
+func fuseBinaryWith(code []ir.Inst, pc int, targets []bool) (ir.Inst, bool) {
+	if pc+1 >= len(code) || targets[pc+1] {
+		return ir.Inst{}, false
+	}
+	right, ok := loadSrc(code[pc])
+	if !ok {
+		return ir.Inst{}, false
+	}
+	op := code[pc+1]
+	if op.Op != ir.OpBinary {
+		return ir.Inst{}, false
+	}
+	return ir.Inst{
+		Op:  ir.OpBinaryWith,
+		A:   ir.EncodeBinaryWith(ir.BinaryOp(op.A), right),
+		B:   code[pc].A,
+		Pos: op.Pos,
+	}, true
+}
+
+// fuseBinaryWithStoreLocal matches 『Load;Binary;StoreLocal』, which is
+// fuseBinaryWith followed by an assignment to a local.
+func fuseBinaryWithStoreLocal(code []ir.Inst, pc int, targets []bool) (ir.Inst, bool) {
+	if pc+2 >= len(code) || targets[pc+2] {
+		return ir.Inst{}, false
+	}
+	inst, ok := fuseBinaryWith(code, pc, targets)
+	if !ok {
+		return ir.Inst{}, false
+	}
+	store := code[pc+2]
+	if store.Op != ir.OpStoreLocal {
+		return ir.Inst{}, false
+	}
+	inst.Op = ir.OpBinaryWithStoreLocal
+	inst.C = store.A
+	return inst, true
+}
+
+// fuseCopyToLocal matches 『Load;StoreLocal』: a variable copied into another,
+// or a constant assigned. The value never needs to visit the stack.
+//
+// 位置は StoreLocal のものを使う。失敗しうるのは代入のほうなので
+// (定数への代入)、報告する行は代入の行が正しい。
+func fuseCopyToLocal(code []ir.Inst, pc int, targets []bool) (ir.Inst, bool) {
+	if pc+1 >= len(code) || targets[pc+1] {
+		return ir.Inst{}, false
+	}
+	src, ok := loadSrc(code[pc])
+	if !ok {
+		return ir.Inst{}, false
+	}
+	store := code[pc+1]
+	if store.Op != ir.OpStoreLocal {
+		return ir.Inst{}, false
+	}
+	return ir.Inst{
+		Op:  ir.OpCopyToLocal,
+		A:   int32(src),
+		B:   code[pc].A,
+		C:   store.A,
+		Pos: store.Pos,
 	}, true
 }

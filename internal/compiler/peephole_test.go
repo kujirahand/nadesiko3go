@@ -196,3 +196,97 @@ func TestPeepholeKeepsSore(t *testing.T) {
 		}
 	}
 }
+
+// allOps counts how many times each opcode appears in every function.
+func allOps(t *testing.T, code string) map[ir.Op]int {
+	t.Helper()
+	prog, err := vm.CompileProgram(code, "main.nako3")
+	if err != nil {
+		t.Fatalf("%q: %v", code, err)
+	}
+	got := map[ir.Op]int{}
+	for _, fn := range prog.Funcs {
+		for _, inst := range fn.Code {
+			got[inst.Op]++
+		}
+	}
+	return got
+}
+
+func TestFuseBinaryWith(t *testing.T) {
+	tests := []struct {
+		code, want string
+		op         ir.Op
+	}{
+		// 『(式) + X』を戻す → BinaryWith
+		{"●(AとBの)計算とは\n\t((A*2)+B)で戻る\nここまで\n(3と4の計算)を表示", "10", ir.OpBinaryWith},
+		// 『C = (式) + X』 → BinaryWithStoreLocal
+		{"●(AとBの)計算とは\n\tC=(A*2)+B\n\tCで戻る\nここまで\n(3と4の計算)を表示", "10", ir.OpBinaryWithStoreLocal},
+		// 左辺が文字列でも演算子の意味は変わらない
+		{"●(AとBの)連結とは\n\tC=(A&「-」)&B\n\tCで戻る\nここまで\n(「あ」と「い」の連結)を表示", "あ-い", ir.OpBinaryWithStoreLocal},
+		// 右辺が定数
+		{"●(Aの)計算とは\n\tC=(A*A)-1\n\tCで戻る\nここまで\n(5の計算)を表示", "24", ir.OpBinaryWithStoreLocal},
+	}
+	for _, tt := range tests {
+		if got := run(t, tt.code); got != tt.want {
+			t.Errorf("%q = %q, want %q", tt.code, got, tt.want)
+		}
+		if ops := allOps(t, tt.code); ops[tt.op] == 0 {
+			t.Errorf("%q: %s にまとまっていない: %v", tt.code, tt.op, ops)
+		}
+	}
+}
+
+func TestFuseCopyToLocal(t *testing.T) {
+	tests := []struct{ code, want string }{
+		{"●テストとは\n\tA=5\n\tB=A\n\tBで戻る\nここまで\nテストを表示", "5"},
+		{"●テストとは\n\tA=「文字」\n\tAで戻る\nここまで\nテストを表示", "文字"},
+		// 写したあとに元を変えても、写した先は変わらない
+		{"●テストとは\n\tA=1\n\tB=A\n\tA=2\n\t(A&B)で戻る\nここまで\nテストを表示", "21"},
+	}
+	for _, tt := range tests {
+		if got := run(t, tt.code); got != tt.want {
+			t.Errorf("%q = %q, want %q", tt.code, got, tt.want)
+		}
+	}
+	if ops := allOps(t, tests[0].code); ops[ir.OpCopyToLocal] == 0 {
+		t.Errorf("CopyToLocal にまとまっていない: %v", ops)
+	}
+}
+
+// システム値 (『回数』『引数』) も融合命令の取得元になる (ir.SrcSpecial)。
+func TestFuseSpecialSource(t *testing.T) {
+	tests := []struct{ code, want string }{
+		{"●テストとは\n\tS=0\n\t3回\n\t\tS=S+回数\n\tここまで\n\tSで戻る\nここまで\nテストを表示", "6"},
+		// 『回数』を自分で数える (ベンチマークの Mandelbrot と同じ形)
+		{"●テストとは\n\tS=0\n\t回数=0\n\t(回数<4)の間\n\t\tS=S+回数\n\t\t回数=回数+1\n\tここまで\n\tSで戻る\nここまで\nテストを表示", "6"},
+		// 『引数』を添字で読む関数は、引数の配列を作ってもらえる
+		{"●(AとBの)足すとは\n\t(引数[0]+引数[1])で戻る\nここまで\n(1と2の足す)を表示", "3"},
+		{"●(AとBの)写すとは\n\tC=引数[1]\n\tCで戻る\nここまで\n(1と2の写す)を表示", "2"},
+	}
+	for _, tt := range tests {
+		if got := run(t, tt.code); got != tt.want {
+			t.Errorf("%q = %q, want %q", tt.code, got, tt.want)
+		}
+	}
+	prog, err := vm.CompileProgram(tests[1].code, "main.nako3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, fn := range prog.Funcs {
+		for _, inst := range fn.Code {
+			if inst.Op == ir.OpJumpIfNotBinaryAt || inst.Op == ir.OpJumpIfBinaryAt {
+				if _, left, _, _ := ir.DecodeJumpBinaryAt(inst.C); left == ir.SrcSpecial {
+					found = true
+				}
+			}
+			if inst.Op == ir.OpLoadSpecial && ir.Special(inst.A) == ir.SpecialKaisu {
+				t.Errorf("『回数』の読み出しが LoadSpecial のまま残っている")
+			}
+		}
+	}
+	if !found {
+		t.Error("『回数<4』が SrcSpecial を使う分岐にまとまっていない")
+	}
+}

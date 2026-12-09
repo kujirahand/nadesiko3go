@@ -43,6 +43,39 @@ func TestLeafFrameReturnedAfterMonitoredError(t *testing.T) {
 	}
 }
 
+// エラー監視で受け止められない実行時エラーが入れ子の呼び出しから抜けた
+// ときも、呼び出し深さが元に戻ることを確かめる。戻らないと、VMを使い回す
+// GUI実行で深さの数えがずれ続ける (Run / runDynamicMain も受け止め側)。
+func TestCallDepthRestoredAfterUnhandledNestedError(t *testing.T) {
+	const source = `●失敗とは
+「失敗」のエラー発生
+ここまで
+●呼ぶとは
+失敗
+ここまで
+呼ぶ
+`
+	registry := stdlib.NewRegistry()
+	tree, err := parser.ParseSource(source, "main.nako3", registry.FuncList())
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := compiler.Compile(tree, "main.nako3", registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	machine := New(prog, registry, &Collector{}, DefaultOptions())
+	if err := machine.Run(); err == nil {
+		t.Fatal("エラーが返りませんでした")
+	}
+	if machine.depth != 0 {
+		t.Errorf("呼び出し深さが戻っていません: %d", machine.depth)
+	}
+	if machine.current != nil {
+		t.Error("実行中フレームが残っています")
+	}
+}
+
 func TestFreeLeafFrameClearsReferences(t *testing.T) {
 	stack := []value.Value{value.String("stack reference")}
 	f := &frame{

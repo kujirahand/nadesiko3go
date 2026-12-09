@@ -111,6 +111,23 @@ gogenにも同じ命令を足してあります。`BenchmarkLoop` が-17%、`Ben
 `internal/ops` を切り出したときと同じ現象で、ディスパッチループの中では
 中継を1段挟むだけで測れるほど効きます。
 
+IRバージョン9で、融合命令の取得元にシステム値（`ir.SrcSpecial`。『回数』
+『引数』など）を加え、`Load;Binary` → `OpBinaryWith`、
+`Load;Binary;StoreLocal` → `OpBinaryWithStoreLocal`、`Load;StoreLocal` →
+`OpCopyToLocal` をまとめるようにしました（Mandelbrot -20%）。命令列を走査して
+システム値を読む関数を調べるときは、融合命令の中に隠れた読み出しも拾うよう
+`ir.ReadsSpecial` を使ってください。gogen はこれらを `internal/gogen/unfuse.go`
+でまとめる前の並びに戻してから型推論するので、型推論は新しい融合命令を
+知らなくてかまいません。
+
+入れ子の関数呼び出しの後始末（フレームの返却・深さ・現在フレーム）は、
+`defer` を使わず戻る直前に行います（`callClosure`）。実行時エラーで途中を
+抜けると後始末が飛ばされるので、エラーを受け止めて実行を続ける場所
+（`protect`・`CallFunc`・`InvokeCommand`・gogen の `exec`・`Run`・
+`runDynamicMain`）は、入口で
+`CallState` を取り、受け止めたら `RestoreCallState` で戻します。新しく
+`recover` する場所を作るときも同じようにしてください。
+
 ## 3. 字句解析と診断メッセージの速さ
 
 Issue #320 では、残りのソース全体の文字数をトークンごとに数える処理と、

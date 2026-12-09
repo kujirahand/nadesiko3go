@@ -75,6 +75,7 @@ func TestPromotableGlobals(t *testing.T) {
 			if err != nil {
 				t.Fatalf("compile: %v", err)
 			}
+			prog = unfuseForTest(t, prog) // Generate と同じ前処理 (→ unfuse.go)
 			env, err := analyzeEnvFor(prog, nil)
 			if err != nil {
 				t.Fatalf("analyzeEnvFor: %v", err)
