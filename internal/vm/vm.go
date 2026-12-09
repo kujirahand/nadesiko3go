@@ -346,8 +346,14 @@ func (m *VM) Run() (err error) {
 		m.loop.CloseExternal()
 		m.hasExternal = false
 	}()
+	state := m.CallState()
 	defer func() {
 		if r := recover(); r != nil {
+			// 途中の入れ子の呼び出しは後始末をせずに抜けているので戻す (→ callClosure)。
+			// 最上位のフレーム自身の defer は深さを1つしか戻さないため、
+			// ここで戻さないと入れ子の分だけ深さが残り、VMを使い回す
+			// GUI実行で呼び出し深さの数えがずれ続ける。
+			m.RestoreCallState(state)
 			if _, ok := r.(exitPanic); ok {
 				err = nil // 『終了』で止めたので、エラーではない
 				return

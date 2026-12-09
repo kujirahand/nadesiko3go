@@ -20,6 +20,28 @@ func unfuseForTest(t *testing.T, prog *ir.Program) *ir.Program {
 	return out
 }
 
+// 展開で命令が増えた分、エラー監視 (OpTry) の飛び先も後ろへずれることを
+// 確かめる。ずれないと、ハンドラの途中へ飛んでしまう。
+func TestUnfuseRetargetsTry(t *testing.T) {
+	code := []ir.Inst{
+		{Op: ir.OpTry, A: 3},
+		{Op: ir.OpCopyToLocal, A: int32(ir.SrcConst), B: 0, C: 0}, // 2命令へ展開
+		{Op: ir.OpEndTry},
+		{Op: ir.OpLoadConst, A: 0}, // ハンドラの先頭 (元の3番)
+		{Op: ir.OpReturn},
+	}
+	out, changed := unfuseCode(code)
+	if !changed {
+		t.Fatal("展開されませんでした")
+	}
+	if got, want := out[0].A, int32(4); got != want {
+		t.Errorf("OpTry の飛び先 = %d, want %d (ハンドラの先頭)", got, want)
+	}
+	if out[4].Op != ir.OpLoadConst {
+		t.Errorf("飛び先の命令 = %s, want OpLoadConst", out[4].Op)
+	}
+}
+
 // 展開後には、型推論が扱わない融合命令が残らず、検証も通ることを確かめる。
 func TestUnfuseRemovesNewFusedInstructions(t *testing.T) {
 	const source = `●(Nの)融合確認とは

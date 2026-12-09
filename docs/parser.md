@@ -123,7 +123,8 @@ IRバージョン9で、融合命令の取得元にシステム値（`ir.SrcSpec
 入れ子の関数呼び出しの後始末（フレームの返却・深さ・現在フレーム）は、
 `defer` を使わず戻る直前に行います（`callClosure`）。実行時エラーで途中を
 抜けると後始末が飛ばされるので、エラーを受け止めて実行を続ける場所
-（`protect`・`CallFunc`・`InvokeCommand`・gogen の `exec`）は、入口で
+（`protect`・`CallFunc`・`InvokeCommand`・gogen の `exec`・`Run`・
+`runDynamicMain`）は、入口で
 `CallState` を取り、受け止めたら `RestoreCallState` で戻します。新しく
 `recover` する場所を作るときも同じようにしてください。
 
