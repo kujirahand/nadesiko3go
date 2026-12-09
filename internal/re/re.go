@@ -180,13 +180,19 @@ func Compile(pattern string) (*Regexp, error) {
 	if b, f, ok := slashForm(pattern); ok {
 		body, flags = b, f
 	}
-	body = normalizeJSUnicodeEscapes(body)
 	if err := validateFlags(flags); err != nil {
 		return nil, err
 	}
-	if strings.Contains(flags, "v") && hasVSetOperation(body) {
-		return nil, &UnsupportedVSetError{}
+	normalized := normalizeJSUnicodeEscapes(body)
+	if strings.Contains(flags, "v") {
+		if hasVSetOperation(normalized) {
+			return nil, &UnsupportedVSetError{}
+		}
+		if err := checkVClassPunctuation(body); err != nil {
+			return nil, err
+		}
 	}
+	body = normalized
 
 	var prefix strings.Builder
 	global, sticky := false, false
