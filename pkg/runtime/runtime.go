@@ -97,7 +97,7 @@ func Binary(op BinaryOp, a, b Value) Value { return ops.Binary(op, a, b) }
 // proved both operands are numbers (→ internal/gogen/types.go); it is here
 // rather than as math.Mod in the generated source so that a generated file
 // never needs an import beyond this package.
-func Mod(x, y float64) float64 { return math.Mod(x, y) }
+func Mod(x, y float64) float64 { return value.FloatMod(x, y) }
 
 // NegativeZero は IEEE 754 の負のゼロ (-0) を返す。Goのソースに -0 と
 // 書いてもコンパイル時定数として +0 に畳み込まれてしまうため、生成コード

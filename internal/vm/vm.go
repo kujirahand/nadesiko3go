@@ -85,7 +85,12 @@ type VM struct {
 	// usesArgs flags functions whose code reads 『引数』, directly or by name at
 	// run time (JSオブジェクト取得, ハテナ関数実行). Only they pay for
 	// building the array of passed arguments on each call.
-	usesArgs   []bool
+	usesArgs []bool
+	// hasTry flags functions that contain OpTry (エラー監視). Only they need
+	// run() to go through protect()'s defer/recover; the others let a runtime
+	// error pass straight to the caller, which is what protect() would do
+	// anyway with no handler open.
+	hasTry     []bool
 	leafFrames []*frame
 	// blockEnds gives each function's basic-block start the exclusive end PC.
 	// The interpreter charges the whole block at once instead of checking the
@@ -204,6 +209,7 @@ func New(prog *ir.Program, registry *stdlib.Registry, h Host, options Options) *
 
 	isLeaf := make([]bool, len(prog.Funcs))
 	usesArgs := make([]bool, len(prog.Funcs))
+	hasTry := make([]bool, len(prog.Funcs))
 	blockEnds := make([][]int32, len(prog.Funcs))
 	// 『引数』を名前で動的に取得する命令 (JSオブジェクト取得、ハテナ関数実行)。
 	// 見つからない命令は -1 とし、どの A とも一致しないようにする。
@@ -217,6 +223,12 @@ func New(prog *ir.Program, registry *stdlib.Registry, h Host, options Options) *
 	for i := range prog.Funcs {
 		fn := &prog.Funcs[i]
 		blockEnds[i] = findBlockEnds(fn.Code)
+		for _, inst := range fn.Code {
+			if inst.Op == ir.OpTry {
+				hasTry[i] = true
+				break
+			}
+		}
 		for _, inst := range fn.Code {
 			if (inst.Op == ir.OpLoadSpecial && ir.Special(inst.A) == ir.SpecialArgs) ||
 				(inst.Op == ir.OpCallStd && (inst.A == jsObjID || inst.A == hatenaID)) {
@@ -250,6 +262,7 @@ func New(prog *ir.Program, registry *stdlib.Registry, h Host, options Options) *
 		timerCallbacks: map[host.TimerID]host.CallbackID{},
 		isLeaf:         isLeaf,
 		usesArgs:       usesArgs,
+		hasTry:         hasTry,
 		blockEnds:      blockEnds,
 		options:        options,
 		bokanPath:      bokan,
@@ -682,7 +695,7 @@ func (m *VM) callClosure(index int, captured []*value.Cell, args []value.Value) 
 	if isNative {
 		ret = native(m, f.locals, f.captures, &f.specials)
 	} else {
-		ret = m.run(f)
+		ret = m.run(f, index >= len(m.hasTry) || m.hasTry[index])
 	}
 	return ret
 }

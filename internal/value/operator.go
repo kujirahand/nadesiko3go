@@ -25,7 +25,33 @@ func Div(a, b Value) float64 { return ToNumber(a) / ToNumber(b) }
 
 // Mod implements JavaScript's %, which keeps the sign of the dividend and is
 // therefore math.Mod rather than a Euclidean remainder.
-func Mod(a, b Value) float64 { return math.Mod(ToNumber(a), ToNumber(b)) }
+func Mod(a, b Value) float64 { return FloatMod(ToNumber(a), ToNumber(b)) }
+
+// maxSafeInteger は JavaScript の Number.MAX_SAFE_INTEGER (2^53-1)。
+const maxSafeInteger = 1<<53 - 1
+
+// FloatMod は JavaScript の % を数値どうしで求める。
+//
+// math.Mod は商の桁数ぶんループする汎用実装で、『現値 % 2』のような整数の
+// 剰余でも重い (コラッツのベンチで実行時間の半分を占めていた)。両辺が
+// 安全な整数範囲の整数なら int64 の剰余で求める。浮動小数点の剰余は常に
+// 正確 (丸めが起きない) なので、整数で求めても結果は math.Mod と一致する。
+// 符号は被除数に従う点も Go の % と同じ。結果が0のときだけ、被除数の符号を
+// 付けた ±0 を返す (JS では -4 % 2 は -0)。
+// 除数が ±0・NaN・±Inf や小数を含むときは math.Mod に任せる。
+func FloatMod(x, y float64) float64 {
+	if x >= -maxSafeInteger && x <= maxSafeInteger &&
+		y >= -maxSafeInteger && y <= maxSafeInteger && y != 0 {
+		xi, yi := int64(x), int64(y)
+		if float64(xi) == x && float64(yi) == y {
+			if r := xi % yi; r != 0 {
+				return float64(r)
+			}
+			return math.Copysign(0, x)
+		}
+	}
+	return math.Mod(x, y)
+}
 
 // Pow implements 『^』 and 『**』.
 func Pow(a, b Value) float64 { return jsPow(ToNumber(a), ToNumber(b)) }
