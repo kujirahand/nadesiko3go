@@ -117,7 +117,9 @@ type VM struct {
 	// bytecode, but everything around the call — depth limit, capture
 	// wiring, argument binding — stays exactly as it is for every other
 	// function, so the two backends cannot drift apart on that part.
-	natives map[int]NativeFunc
+	// 添字は関数の番号。呼び出しのたびに引くので map ではなくスライスに
+	// している (map の参照だけで gogen の再帰の6%を占めていた)。
+	natives []NativeFunc
 
 	// runeCache は文字列の添字アクセスで使った長い文字列のrune配列 (#2590)
 	runeCache [runeCacheSize]runeCacheEntry
@@ -139,8 +141,11 @@ type NativeFunc func(m *VM, locals, captures []*value.Cell, specials *[ir.Specia
 // bytecode normally, so a program can mix generated and interpreted functions
 // (or have none registered at all, which is the plain VM).
 func (m *VM) SetNative(index int, fn NativeFunc) {
-	if m.natives == nil {
-		m.natives = map[int]NativeFunc{}
+	if index < 0 {
+		return
+	}
+	for len(m.natives) <= index {
+		m.natives = append(m.natives, nil)
 	}
 	m.natives[index] = fn
 }
@@ -230,7 +235,7 @@ func New(prog *ir.Program, registry *stdlib.Registry, h Host, options Options) *
 			}
 		}
 		for _, inst := range fn.Code {
-			if (inst.Op == ir.OpLoadSpecial && ir.Special(inst.A) == ir.SpecialArgs) ||
+			if ir.ReadsSpecial(inst, ir.SpecialArgs) ||
 				(inst.Op == ir.OpCallStd && (inst.A == jsObjID || inst.A == hatenaID)) {
 				usesArgs[i] = true
 				break
@@ -406,6 +411,11 @@ type frame struct {
 	handlers []handler
 	// cells holds the backing storage for local cells when reused by leaf frames.
 	cells []value.Cell
+	// parent is the frame that called this one, and leaf says whether this
+	// frame came from the leaf pool. RestoreCallState follows parent from a
+	// frame a runtime error left behind, returning the pooled ones.
+	parent *frame
+	leaf   bool
 }
 
 // handler remembers where to resume when a region raises.
@@ -553,7 +563,19 @@ func (m *VM) freeLeafFrame(f *frame) {
 	// stay reachable for as long as the frame remains in the pool. A frame that
 	// only ever ran gogen native functions has no backing array at all
 	// (callClosure asks for no operand stack), so this costs it nothing.
-	clear(f.stack[:cap(f.stack)])
+	//
+	// 消すのは、この関数が使いうる深さ (MaxStack) までで足りる。それより先の
+	// スロットは、前に使った関数が返すときに消してあるか、確保したときの
+	// ゼロのままだからである。容量いっぱい (最低8) を毎回消すと、浅い関数の
+	// 再帰ではこの消去が目立つ (Fibonacci で実行時間の1割強)。
+	used := cap(f.stack) // 関数が分からなければ全部消す
+	if f.fn != nil {
+		used = max(len(f.stack), f.fn.MaxStack)
+	}
+	if used > cap(f.stack) {
+		used = cap(f.stack)
+	}
+	clear(f.stack[:used])
 	f.stack = f.stack[:0]
 	for i := range f.cells {
 		f.cells[i].Value = value.Undefined()
@@ -561,6 +583,7 @@ func (m *VM) freeLeafFrame(f *frame) {
 	// Frame-local system values can also hold arrays, dictionaries, and
 	// functions. None of them belong to an idle pooled frame.
 	clear(f.specials[:])
+	f.parent = nil
 	m.leafFrames = append(m.leafFrames, f)
 }
 
@@ -593,7 +616,11 @@ func (m *VM) callClosure(index int, captured []*value.Cell, args []value.Value) 
 	// A gogen native function holds its operands in Go variables, so its
 	// frame needs no operand stack — neither allocated nor, on the way back
 	// to the pool, cleared.
-	native, isNative := m.natives[index]
+	var native NativeFunc
+	if index < len(m.natives) {
+		native = m.natives[index]
+	}
+	isNative := native != nil
 	stackNeed := fn.MaxStack
 	if isNative {
 		stackNeed = 0
@@ -640,6 +667,8 @@ func (m *VM) callClosure(index int, captured []*value.Cell, args []value.Value) 
 	}
 
 	prev := m.current
+	f.parent = prev
+	f.leaf = isLeaf
 	if m.carrySore != nil && prev == nil && index == m.prog.Main {
 		f.specials[ir.SpecialSore] = *m.carrySore
 		m.carrySore = nil
@@ -659,6 +688,35 @@ func (m *VM) callClosure(index int, captured []*value.Cell, args []value.Value) 
 		m.pendingTimerTarget = 0
 	}
 	m.current = f
+	// 後始末 (フレームの返却・深さ・現在フレームの復元) は、入れ子の呼び出し
+	// では defer を使わず戻る直前に行う。呼び出し1回ごとの defer の費用が
+	// 再帰で効くため。実行時エラーで途中を抜けた場合は、エラーを受け止めた
+	// 側 (protect・CallFunc・InvokeCommand・gogen の exec) が、自分の入口で
+	// 取った CallState へ戻す。抜けたフレームはプールへ返らないが、GC が回収する。
+	// 最上位の呼び出しだけは、システム値の書き戻しがあるので defer で行う。
+	if prev != nil {
+		for i, p := range fn.Params {
+			if i >= len(args) {
+				break
+			}
+			if p.Slot >= 0 && p.Slot < len(f.locals) {
+				f.locals[p.Slot].Value = args[i]
+				f.locals[p.Slot].Initialized = true
+			}
+		}
+		var ret value.Value
+		if isNative {
+			ret = native(m, f.locals, f.captures, &f.specials)
+		} else {
+			ret = m.run(f, index >= len(m.hasTry) || m.hasTry[index])
+		}
+		if isLeaf {
+			m.freeLeafFrame(f)
+		}
+		m.depth--
+		m.current = prev
+		return ret
+	}
 	defer func() {
 		// 最上位の呼び出しが終わったら、フレーム系システム値の最終値を
 		// VM 側へ書き戻す。Vars が実行後の『それ』などを読めるようにする。

@@ -233,7 +233,8 @@ func (g *generator) genWithHandlers(out *bytes.Buffer, i int, fn *ir.Func, tries
 	out.WriteString("\t\tpc = target\n\t}\n}\n\n")
 
 	fmt.Fprintf(out, "func exec%d(m *rt.Machine, locals, captures []*rt.Cell, specialsPtr *[rt.SpecialCount]rt.Value, handlers *[]rt.Handler, pcStart int) (result rt.Value, handled bool, target int) {\n", i)
-	out.WriteString(`	defer func() {
+	out.WriteString(`	callState := m.CallState()
+	defer func() {
 		r := recover()
 		if r == nil {
 			return
@@ -242,6 +243,7 @@ func (g *generator) genWithHandlers(out *bytes.Buffer, i int, fn *ir.Func, tries
 		if !isNako || len(*handlers) == 0 {
 			panic(r)
 		}
+		m.RestoreCallState(callState)
 		h := (*handlers)[len(*handlers)-1]
 		*handlers = (*handlers)[:len(*handlers)-1]
 		(*specialsPtr)[rt.SpecialErrorMessage] = rt.String(msg)

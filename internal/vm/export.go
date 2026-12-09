@@ -164,6 +164,33 @@ func (m *VM) Fail(msg string, pos int) { m.failAt(msg, pos) }
 //
 // A generated function cannot type-assert this itself: nakoPanic is
 // unexported, on purpose, so that only vm code can manufacture one.
+// CallState is where the call stack stood at some point: the running frame and
+// the call depth. Nested calls restore them on return without a defer
+// (→ callClosure), so whatever catches a runtime error in the middle of nested
+// calls takes one on entry and puts it back with RestoreCallState.
+type CallState struct {
+	current *frame
+	depth   int
+}
+
+// CallState reports the current call stack position.
+func (m *VM) CallState() CallState { return CallState{current: m.current, depth: m.depth} }
+
+// RestoreCallState puts the call stack back where CallState found it. The
+// frames a runtime error unwound past never reached their own clean-up, so
+// the pooled ones among them are returned here.
+func (m *VM) RestoreCallState(s CallState) {
+	for f := m.current; f != nil && f != s.current; {
+		parent := f.parent
+		if f.leaf {
+			m.freeLeafFrame(f)
+		}
+		f = parent
+	}
+	m.current = s.current
+	m.depth = s.depth
+}
+
 func (m *VM) Recover(r any) (msg string, isNako bool) {
 	np, ok := r.(nakoPanic)
 	if !ok {

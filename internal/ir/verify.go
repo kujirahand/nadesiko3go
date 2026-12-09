@@ -23,8 +23,13 @@ func StackDelta(inst Inst) (needs int, delta int) {
 	switch inst.Op {
 	case OpNop, OpJump, OpTry, OpEndTry, OpBinaryAtStoreLocal,
 		OpJumpIfBinaryAt, OpJumpIfNotBinaryAt,
-		OpStoreSoreAndLocal, OpStoreSoreAndGlobal:
+		OpStoreSoreAndLocal, OpStoreSoreAndGlobal, OpCopyToLocal:
 		return 0, 0
+	case OpBinaryWith:
+		// 左辺をスタックから取り、結果を積む
+		return 1, 0
+	case OpBinaryWithStoreLocal:
+		return 1, -1
 	case OpLoadConst, OpLoadLocal, OpLoadCapture, OpLoadGlobal, OpLoadSpecial, OpMakeFunc:
 		return 0, +1
 	case OpBinaryAt, OpIndexGetAt:
@@ -199,6 +204,27 @@ func (p Program) validateFunc(fi int, constGlobals map[int]bool) error {
 			if err := p.checkSrc(fi, i, f, right, int(inst.C)); err != nil {
 				return err
 			}
+		case OpBinaryWith:
+			_, right := DecodeBinaryWith(inst.A)
+			if err := p.checkSrc(fi, i, f, right, int(inst.B)); err != nil {
+				return err
+			}
+		case OpBinaryWithStoreLocal, OpCopyToLocal:
+			var src Src
+			if inst.Op == OpCopyToLocal {
+				src = Src(inst.A)
+			} else {
+				_, src = DecodeBinaryWith(inst.A)
+			}
+			if err := p.checkSrc(fi, i, f, src, int(inst.B)); err != nil {
+				return err
+			}
+			if inst.C < 0 || int(inst.C) >= f.NumVars {
+				return bad(i, "代入先のローカルスロットが範囲外です: %d", inst.C)
+			}
+			if constVars[int(inst.C)] {
+				return bad(i, "定数スロット%dへ代入しています", inst.C)
+			}
 		case OpBinaryStoreLocal:
 			if inst.B < 0 || int(inst.B) >= f.NumVars {
 				return bad(i, "代入先のローカルスロットが範囲外です: %d", inst.B)
@@ -294,6 +320,8 @@ func (p Program) checkSrc(fi, i int, f Func, src Src, index int) error {
 		limit = f.NumCaptures
 	case SrcGlobal:
 		limit = len(p.Globals)
+	case SrcSpecial:
+		limit = int(SpecialCount)
 	default:
 		return bad("被演算子の取得元が範囲外です: %d", src)
 	}

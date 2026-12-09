@@ -39,6 +39,7 @@ func (m *VM) run(f *frame, hasTry bool) value.Value {
 // has an error-monitored region open, it reports where to resume instead of
 // letting the error through.
 func (m *VM) protect(f *frame, pc int) (result value.Value, handled bool, target int) {
+	state := m.CallState()
 	defer func() {
 		r := recover()
 		if r == nil {
@@ -50,6 +51,8 @@ func (m *VM) protect(f *frame, pc int) (result value.Value, handled bool, target
 		if !isNako || len(f.handlers) == 0 {
 			panic(r)
 		}
+		// 途中の入れ子の呼び出しは後始末をせずに抜けているので戻す (→ callClosure)
+		m.RestoreCallState(state)
 		h := f.handlers[len(f.handlers)-1]
 		f.handlers = f.handlers[:len(f.handlers)-1]
 		f.stack = f.stack[:h.stackDepth]
@@ -187,6 +190,8 @@ dispatch:
 					a = m.constValue(int(inst.B))
 				case ir.SrcGlobal:
 					a = m.globals[inst.B].Get()
+				case ir.SrcSpecial:
+					a = m.loadSpecial(f, ir.Special(inst.B))
 				default:
 					a = f.captures[inst.B].Get()
 				}
@@ -197,6 +202,8 @@ dispatch:
 					b = m.constValue(int(inst.C))
 				case ir.SrcGlobal:
 					b = m.globals[inst.C].Get()
+				case ir.SrcSpecial:
+					b = m.loadSpecial(f, ir.Special(inst.C))
 				default:
 					b = f.captures[inst.C].Get()
 				}
@@ -212,6 +219,8 @@ dispatch:
 					a = m.constValue(int(inst.B))
 				case ir.SrcGlobal:
 					a = m.globals[inst.B].Get()
+				case ir.SrcSpecial:
+					a = m.loadSpecial(f, ir.Special(inst.B))
 				default:
 					a = f.captures[inst.B].Get()
 				}
@@ -222,10 +231,52 @@ dispatch:
 					b = m.constValue(int(inst.C))
 				case ir.SrcGlobal:
 					b = m.globals[inst.C].Get()
+				case ir.SrcSpecial:
+					b = m.loadSpecial(f, ir.Special(inst.C))
 				default:
 					b = f.captures[inst.C].Get()
 				}
 				m.setCell(f.locals[dst], ops.Binary(op, a, b), int(inst.Pos))
+
+			case ir.OpBinaryWith, ir.OpBinaryWithStoreLocal:
+				// 『(式) + X』の形。左辺は式の結果としてスタックにあり、
+				// 右辺だけを取得元から直に読む。展開したまま置く (§6)。
+				op, right := ir.DecodeBinaryWith(inst.A)
+				var b value.Value
+				switch right {
+				case ir.SrcLocal:
+					b = f.locals[inst.B].Get()
+				case ir.SrcConst:
+					b = m.constValue(int(inst.B))
+				case ir.SrcGlobal:
+					b = m.globals[inst.B].Get()
+				case ir.SrcSpecial:
+					b = m.loadSpecial(f, ir.Special(inst.B))
+				default:
+					b = f.captures[inst.B].Get()
+				}
+				v := ops.Binary(op, f.pop(), b)
+				if inst.Op == ir.OpBinaryWith {
+					f.push(v)
+				} else {
+					m.setCell(f.locals[inst.C], v, int(inst.Pos))
+				}
+
+			case ir.OpCopyToLocal:
+				var v value.Value
+				switch ir.Src(inst.A) {
+				case ir.SrcLocal:
+					v = f.locals[inst.B].Get()
+				case ir.SrcConst:
+					v = m.constValue(int(inst.B))
+				case ir.SrcGlobal:
+					v = m.globals[inst.B].Get()
+				case ir.SrcSpecial:
+					v = m.loadSpecial(f, ir.Special(inst.B))
+				default:
+					v = f.captures[inst.B].Get()
+				}
+				m.setCell(f.locals[inst.C], v, int(inst.Pos))
 
 			case ir.OpUnary:
 				f.push(ops.Unary(ir.UnaryOp(inst.A), f.pop()))
@@ -259,6 +310,8 @@ dispatch:
 					container = m.globals[inst.B].Get()
 				case ir.SrcCapture:
 					container = f.captures[inst.B].Get()
+				case ir.SrcSpecial:
+					container = m.loadSpecial(f, ir.Special(inst.B))
 				default:
 					container = m.constValue(int(inst.B))
 				}
@@ -269,6 +322,8 @@ dispatch:
 					idxVal = m.constValue(int(inst.C))
 				case ir.SrcGlobal:
 					idxVal = m.globals[inst.C].Get()
+				case ir.SrcSpecial:
+					idxVal = m.loadSpecial(f, ir.Special(inst.C))
 				default:
 					idxVal = f.captures[inst.C].Get()
 				}
@@ -349,6 +404,8 @@ dispatch:
 					a = m.constValue(int(inst.B))
 				case ir.SrcGlobal:
 					a = m.globals[inst.B].Get()
+				case ir.SrcSpecial:
+					a = m.loadSpecial(f, ir.Special(inst.B))
 				default:
 					a = f.captures[inst.B].Get()
 				}
@@ -359,6 +416,8 @@ dispatch:
 					b = m.constValue(int(rightIdx))
 				case ir.SrcGlobal:
 					b = m.globals[rightIdx].Get()
+				case ir.SrcSpecial:
+					b = m.loadSpecial(f, ir.Special(rightIdx))
 				default:
 					b = f.captures[rightIdx].Get()
 				}
@@ -949,8 +1008,11 @@ func (m *VM) CallFunc(fn *value.Func, args []value.Value) (result value.Value, e
 	if top {
 		defer m.enter()()
 	}
+	state := m.CallState()
 	defer func() {
 		if r := recover(); r != nil {
+			// 途中の入れ子の呼び出しは後始末をせずに抜けているので戻す (→ callClosure)
+			m.RestoreCallState(state)
 			if _, ok := r.(exitPanic); ok {
 				if top {
 					result, err = value.Undefined(), nil // 入口で終了を受け止める
@@ -1028,8 +1090,11 @@ func (m *VM) CallCommand(name string, args []value.Value) (value.Value, error) {
 // 命令の中で起きたなでしこのエラーを、panicではなく通常のerrorとして返す。
 func (m *VM) InvokeCommand(name string, args []value.Value) (result value.Value, err error) {
 	defer m.enter()()
+	state := m.CallState()
 	defer func() {
 		if r := recover(); r != nil {
+			// 途中の入れ子の呼び出しは後始末をせずに抜けているので戻す (→ callClosure)
+			m.RestoreCallState(state)
 			if _, ok := r.(exitPanic); ok {
 				result, err = value.Undefined(), nil // 終了は Host に記録済み (#337)
 				return
