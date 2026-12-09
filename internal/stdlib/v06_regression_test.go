@@ -433,3 +433,19 @@ func TestV06ExtractGroupsParticipation(t *testing.T) {
 		t.Errorf("正規表現抽出 = %v, want %v", items, want)
 	}
 }
+
+// TestV06VClassSyntaxLanguageError は不正な記号と未対応の集合演算を区別する。
+func TestV06VClassSyntaxLanguageError(t *testing.T) {
+	_, err := v06Call(t, "正規表現マッチ", value.String("a"), value.String("/[a!!]/v"))
+	want := "正規表現『/[a!!]/v』のvフラグの文字クラスの構文が正しくありません（エスケープされていない記号『!!』）。"
+	if err == nil || err.Error() != want {
+		t.Fatalf("正規表現マッチ: got %v, want %q", err, want)
+	}
+	v, err := v06Call(t, "正規表現マッチ", value.String("a!"), value.String("/[\\!\\!]/v"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := v.String(); !ok || got != "!" {
+		t.Errorf("エスケープ済みの記号: got %q (文字列=%v)", got, ok)
+	}
+}

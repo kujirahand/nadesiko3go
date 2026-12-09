@@ -151,6 +151,10 @@ func patternError(pattern string, err error) error {
 	if errors.As(err, &vSetErr) {
 		return errors.New("正規表現『" + pattern + "』のvフラグの集合演算には対応していません。")
 	}
+	var vClassErr *re.VClassSyntaxError
+	if errors.As(err, &vClassErr) {
+		return errors.New("正規表現『" + pattern + "』の" + vClassErr.Error() + "。")
+	}
 	if errors.Is(err, re.ErrUnsupported) {
 		return errors.New("正規表現『" + pattern + "』の後方参照や先読みには対応していません。")
 	}
