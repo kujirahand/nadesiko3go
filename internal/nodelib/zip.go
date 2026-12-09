@@ -2,6 +2,7 @@ package nodelib
 
 import (
 	"archive/zip"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -178,6 +179,7 @@ func createZipFromSources(srcs []string, dst string) error {
 
 	filtered := items[:0]
 	for _, item := range items {
+		// 入出力が同じ実体だと、rename でも元データが ZIP に置き換わる (#189)。
 		if dstExists && os.SameFile(item.info, dstInfo) {
 			if flexible {
 				continue
@@ -194,15 +196,104 @@ func createZipFromSources(srcs []string, dst string) error {
 		return errors.New("圧縮対象が見つかりません")
 	}
 
+	// 出力先の種別で書き方を振り分ける (#424)。
+	// ディレクトリへ書けるはずがないので、全部圧縮してから rename で失敗する前に弾く。
+	if dstExists && dstInfo.IsDir() {
+		return fmt.Errorf("圧縮先がフォルダです: %s", dst)
+	}
+
 	skipPath := resolveExisting(dst)
 	for i := range items {
 		items[i].skipPath = skipPath
 	}
-	zipFile, err := os.Create(dst)
+
+	// 特殊ファイル (/dev/full・FIFO・デバイス) は一時ファイルも rename も使えない。
+	// 従来どおり直接書く。壊れたファイルが残る問題自体がないので、削除もしない。
+	if dstExists && !dstInfo.Mode().IsRegular() {
+		zipFile, err := os.Create(dst)
+		if err != nil {
+			return err
+		}
+		return writeZipEntries(items, zipFile)
+	}
+	return writeZipReplacing(items, dst, dstInfo, dstExists)
+}
+
+// syncCloseFile は Close の前に Sync する。rename で既存の成果物を置き換える
+// ため、クラッシュで空のファイルに入れ替わらないよう内容を確定させる。
+type syncCloseFile struct {
+	*os.File
+}
+
+func (f syncCloseFile) Close() error {
+	syncErr := f.File.Sync()
+	return errors.Join(syncErr, f.File.Close())
+}
+
+// createZipTemp は dir に一時ファイルを排他的に作る。
+// os.CreateTemp は 0600 固定で、新規 ZIP の権限が現行より狭くなる後退に
+// なるため、bundle の createOutputTemp と同じく権限指定で作る。
+func createZipTemp(dir string, perm os.FileMode) (*os.File, string, error) {
+	for range 10 {
+		name := filepath.Join(dir, ".gonako-zip-"+rand.Text())
+		out, err := os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
+		if os.IsExist(err) {
+			continue
+		}
+		return out, name, err
+	}
+	return nil, "", errors.New("一時ファイル名が重複しました")
+}
+
+// writeZipReplacing は ZIP を実体の隣の一時ファイルへ書き、成功したときだけ
+// rename で dst へ置き換える。失敗しても dst (既存の成果物を含む) には
+// 触れず、壊れた ZIP を残さない (#424)。dst がシンボリックリンクなら
+// リンクを辿り、リンク先の実体を置き換える (リンクは維持される)。
+func writeZipReplacing(items []zipEntrySource, dst string, dstInfo os.FileInfo, dstExists bool) (err error) {
+	perm := os.FileMode(0o666) // 新規は umask を OS が適用する (os.Create と同じ)
+	if dstExists {
+		perm = dstInfo.Mode().Perm()
+		// rename はディレクトリの権限で通るため、書き込み不可の既存ファイルを
+		// 上書きしてしまう。現行 (os.Create) のエラーを保つため、切り詰めずに確認する。
+		f, openErr := os.OpenFile(dst, os.O_WRONLY, 0)
+		if openErr != nil {
+			return openErr
+		}
+		if closeErr := f.Close(); closeErr != nil {
+			return closeErr
+		}
+	}
+
+	final := resolveExisting(dst)
+	tmp, tmpPath, err := createZipTemp(filepath.Dir(final), perm)
 	if err != nil {
+		return fmt.Errorf("圧縮先『%s』を作成できません: %w", dst, err)
+	}
+	renamed := false
+	defer func() {
+		if renamed {
+			return
+		}
+		if rmErr := os.Remove(tmpPath); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			err = errors.Join(err, fmt.Errorf("一時ファイル『%s』を削除できません: %w", tmpPath, rmErr))
+		}
+	}()
+
+	// writeZipEntries は戻る前に必ず tmp を閉じる (Windows は開いたまま rename できない)。
+	if err := writeZipEntries(items, syncCloseFile{tmp}); err != nil {
 		return err
 	}
-	return writeZipEntries(items, zipFile)
+	if dstExists {
+		// umask の影響を打ち消し、既存の権限を保つ。
+		if err := os.Chmod(tmpPath, perm); err != nil {
+			return fmt.Errorf("圧縮先の権限を設定できません: %w", err)
+		}
+	}
+	if err := os.Rename(tmpPath, final); err != nil {
+		return fmt.Errorf("圧縮先『%s』を置き換えられません: %w", dst, err)
+	}
+	renamed = true
+	return nil
 }
 
 func expandZipSources(srcs []string) ([]zipEntrySource, bool, error) {

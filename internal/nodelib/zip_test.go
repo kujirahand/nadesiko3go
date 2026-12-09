@@ -363,6 +363,373 @@ func TestCreateZipDevFullReturnsError(t *testing.T) {
 	if !errors.Is(err, syscall.ENOSPC) {
 		t.Fatalf("エラーに ENOSPC が含まれません: %v", err)
 	}
+	// 特殊ファイルは削除も置換もしない (#424)。
+	info, err := os.Lstat("/dev/full")
+	if err != nil {
+		t.Fatalf("/dev/full が消えました: %v", err)
+	}
+	if info.Mode()&os.ModeCharDevice == 0 {
+		t.Fatalf("/dev/full がキャラクタデバイスではなくなりました: %v", info.Mode())
+	}
+}
+
+// Issue #424: シンボリックリンク経由の /dev/full も直接書き込みで ENOSPC になり、
+// リンクもデバイスも残り、リンクの隣に一時ファイルの残骸がない。
+func TestCreateZipSymlinkToDevFull(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("/dev/full を利用する Linux 固有のテスト")
+	}
+	if _, err := os.Stat("/dev/full"); err != nil {
+		t.Skipf("/dev/full がないためスキップ: %v", err)
+	}
+	dir := t.TempDir()
+	link := filepath.Join(dir, "full.zip")
+	if err := os.Symlink("/dev/full", link); err != nil {
+		t.Fatal(err)
+	}
+	err := createZip(makeZipInput(t), link)
+	if !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("ENOSPC が返りません: %v", err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("リンクが残っていません: %v %v", info, err)
+	}
+	if info, err := os.Stat("/dev/full"); err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		t.Fatalf("/dev/full がキャラクタデバイスではありません: %v %v", info, err)
+	}
+	assertDirNames(t, dir, []string{"full.zip"})
+}
+
+// assertDirNames はディレクトリ直下の名前一覧 (残骸の有無) を検証する。
+func assertDirNames(t *testing.T, dir string, want []string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, 0, len(entries))
+	for _, e := range entries {
+		got = append(got, e.Name())
+	}
+	sort.Strings(got)
+	sort.Strings(want)
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("ディレクトリの内容が想定と違います: got=%v want=%v", got, want)
+	}
+}
+
+// makeFailingZipSrc は圧縮が途中で失敗するフォルダを作る。
+// 壊れたシンボリックリンクを置くと Walk 中の os.Open が ErrNotExist で失敗し、
+// root でも確実に、途中まで書いた状態を再現できる。
+func makeFailingZipSrc(t *testing.T) string {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("シンボリックリンクの作成に権限が必要なため")
+	}
+	srcDir := filepath.Join(t.TempDir(), "zsrc")
+	writeTextFile(t, filepath.Join(srcDir, "a.txt"), "hello")
+	if err := os.Symlink(filepath.Join(srcDir, "nonexistent.txt"), filepath.Join(srcDir, "z-broken.txt")); err != nil {
+		t.Fatal(err)
+	}
+	return srcDir
+}
+
+// makeOkZipSrc は圧縮に成功する小さなフォルダを作る。
+func makeOkZipSrc(t *testing.T) string {
+	t.Helper()
+	srcDir := filepath.Join(t.TempDir(), "zsrc")
+	writeTextFile(t, filepath.Join(srcDir, "a.txt"), "new content")
+	return srcDir
+}
+
+// readZipEntry はZIPから指定エントリの内容を読む。
+func readZipEntry(t *testing.T, zipPath, name string) string {
+	t.Helper()
+	data, err := zipReadEntry(zipPath, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// Issue #424: 失敗しても dst は作られず、一時ファイルも残らない。
+func TestCreateZipFailureLeavesNothing(t *testing.T) {
+	srcDir := makeFailingZipSrc(t)
+	outDir := t.TempDir()
+	dst := filepath.Join(outDir, "out.zip")
+	err := createZip(srcDir, dst)
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("壊れたリンクの失敗が返りません: %v", err)
+	}
+	assertDirNames(t, outDir, nil)
+}
+
+// Issue #424: 失敗しても既存の正常な ZIP は無傷で、残骸もない。
+func TestCreateZipFailureKeepsExistingZip(t *testing.T) {
+	srcDir := makeFailingZipSrc(t)
+	outDir := t.TempDir()
+	dst := filepath.Join(outDir, "out.zip")
+	writeTestZip(t, dst, map[string]string{"old.txt": "old"})
+	before, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := createZip(srcDir, dst); err == nil {
+		t.Fatal("失敗するはずの圧縮が成功しました")
+	}
+	after, err := os.ReadFile(dst)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("既存の ZIP が変わりました: err=%v", err)
+	}
+	assertDirNames(t, outDir, []string{"out.zip"})
+}
+
+// Issue #424: 失敗時に symlink→通常ファイルのリンクも実体も無傷。
+func TestCreateZipFailureKeepsSymlinkAndTarget(t *testing.T) {
+	srcDir := makeFailingZipSrc(t)
+	outDir := t.TempDir()
+	real := filepath.Join(outDir, "real.zip")
+	link := filepath.Join(outDir, "link.zip")
+	writeTestZip(t, real, map[string]string{"old.txt": "old"})
+	if err := os.Symlink("real.zip", link); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := createZip(srcDir, link); err == nil {
+		t.Fatal("失敗するはずの圧縮が成功しました")
+	}
+	after, err := os.ReadFile(real)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("リンク先の実体が変わりました: err=%v", err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("リンクが失われました: %v %v", info, err)
+	}
+	assertDirNames(t, outDir, []string{"link.zip", "real.zip"})
+}
+
+// Issue #424: 新規作成の成功。中身が読め、モードは os.Create と同じ (umask 非依存)。
+func TestCreateZipNewFileMode(t *testing.T) {
+	srcDir := makeOkZipSrc(t)
+	outDir := t.TempDir()
+	dst := filepath.Join(outDir, "out.zip")
+	if err := createZip(srcDir, dst); err != nil {
+		t.Fatal(err)
+	}
+	if got := readZipEntry(t, dst, "zsrc/a.txt"); got != "new content" {
+		t.Fatalf("中身 = %q", got)
+	}
+	control := filepath.Join(outDir, "control")
+	f, err := os.Create(control)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	want, err := os.Stat(control)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.Stat(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Mode() != want.Mode() {
+		t.Errorf("モード = %v, want %v", got.Mode(), want.Mode())
+	}
+	assertDirNames(t, outDir, []string{"out.zip", "control"})
+}
+
+// Issue #424: 既存ファイルの上書きは内容が新しくなり、モードを保つ。
+func TestCreateZipOverwriteKeepsMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows ではパーミッションビットが一致しないため")
+	}
+	srcDir := makeOkZipSrc(t)
+	outDir := t.TempDir()
+	dst := filepath.Join(outDir, "out.zip")
+	writeTestZip(t, dst, map[string]string{"old.txt": "old"})
+	if err := os.Chmod(dst, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := createZip(srcDir, dst); err != nil {
+		t.Fatal(err)
+	}
+	assertZipEntries(t, dst, []string{"zsrc/", "zsrc/a.txt"})
+	info, err := os.Stat(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o640 {
+		t.Errorf("モード = %v, want 0640", info.Mode().Perm())
+	}
+	assertDirNames(t, outDir, []string{"out.zip"})
+}
+
+// Issue #424: dst がシンボリックリンクならリンクを維持し、実体を更新する。
+func TestCreateZipSymlinkDestFollowed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("シンボリックリンクの作成に権限が必要なため")
+	}
+	srcDir := makeOkZipSrc(t)
+	outDir := t.TempDir()
+	real := filepath.Join(outDir, "real.zip")
+	link := filepath.Join(outDir, "link.zip")
+	writeTestZip(t, real, map[string]string{"old.txt": "old"})
+	if err := os.Symlink("real.zip", link); err != nil {
+		t.Fatal(err)
+	}
+	if err := createZip(srcDir, link); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("リンクが維持されていません: %v %v", info, err)
+	}
+	assertZipEntries(t, real, []string{"zsrc/", "zsrc/a.txt"})
+	assertDirNames(t, outDir, []string{"link.zip", "real.zip"})
+}
+
+// Issue #424: 圧縮元の内側に置いた「外部の実体」へのリンクを出力先にしても成功し、
+// リンクは維持され、一時ファイルがエントリに入らない。
+func TestCreateZipSymlinkInsideSrcToOutside(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("シンボリックリンクの作成に権限が必要なため")
+	}
+	root := t.TempDir()
+	srcDir := filepath.Join(root, "src")
+	outside := filepath.Join(t.TempDir(), "real.zip")
+	writeTextFile(t, filepath.Join(srcDir, "a.txt"), "A")
+	writeTestZip(t, outside, map[string]string{"old.txt": "old"})
+	link := filepath.Join(srcDir, "link.zip")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := createZip(srcDir, link); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("リンクが維持されていません: %v %v", info, err)
+	}
+	for _, name := range zipEntryNames(t, outside) {
+		if strings.Contains(name, ".gonako-zip-") {
+			t.Errorf("一時ファイルがエントリに入っています: %s", name)
+		}
+	}
+	assertZipEntries(t, outside, []string{"src/", "src/a.txt"})
+}
+
+// Issue #424: 兄弟に出力しても一時ファイルがエントリに入らない。
+func TestCreateZipSiblingOutputNoTempEntry(t *testing.T) {
+	root := t.TempDir()
+	srcDir := filepath.Join(root, "src")
+	writeTextFile(t, filepath.Join(srcDir, "a.txt"), "A")
+	dst := filepath.Join(root, "out.zip")
+	if err := createZip(srcDir, dst); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range zipEntryNames(t, dst) {
+		if strings.Contains(name, ".gonako-zip-") {
+			t.Errorf("一時ファイルがエントリに入っています: %s", name)
+		}
+	}
+	assertZipEntries(t, dst, []string{"src/", "src/a.txt"})
+	assertDirNames(t, root, []string{"src", "out.zip"})
+}
+
+// Issue #424: 壊れたシンボリックリンクはリンク自体が通常ファイルに置き換わる。
+func TestCreateZipBrokenSymlinkDestReplaced(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("シンボリックリンクの作成に権限が必要なため")
+	}
+	srcDir := makeOkZipSrc(t)
+	outDir := t.TempDir()
+	link := filepath.Join(outDir, "link.zip")
+	missing := filepath.Join(outDir, "missing.zip")
+	if err := os.Symlink(missing, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := createZip(srcDir, link); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(link)
+	if err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("通常ファイルになっていません: %v %v", info, err)
+	}
+	if _, err := os.Lstat(missing); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("リンク先が作られました: %v", err)
+	}
+	assertZipEntries(t, link, []string{"zsrc/", "zsrc/a.txt"})
+	assertDirNames(t, outDir, []string{"link.zip"})
+}
+
+// Issue #424: 書き込み不可の既存ファイルはエラーで無傷 (現行の os.Create と同じ結果)。
+func TestCreateZipReadOnlyDestRejected(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows ではパーミッションの扱いが異なるため")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root は書き込み不可ファイルにも書けるため")
+	}
+	srcDir := makeOkZipSrc(t)
+	outDir := t.TempDir()
+	dst := filepath.Join(outDir, "out.zip")
+	writeTestZip(t, dst, map[string]string{"old.txt": "old"})
+	if err := os.Chmod(dst, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := createZip(srcDir, dst); err == nil {
+		t.Fatal("読み取り専用ファイルへの圧縮が成功しました")
+	}
+	after, err := os.ReadFile(dst)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("既存の ZIP が変わりました: err=%v", err)
+	}
+	assertDirNames(t, outDir, []string{"out.zip"})
+}
+
+// Issue #424: dst がディレクトリ (symlink→ディレクトリを含む) ならエラーで何も作らない。
+func TestCreateZipDestDirectoryRejected(t *testing.T) {
+	srcDir := makeOkZipSrc(t)
+	outDir := t.TempDir()
+	dir := filepath.Join(outDir, "dir")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"dir"}
+	if err := createZip(srcDir, dir); err == nil || !strings.Contains(err.Error(), "圧縮先がフォルダです") {
+		t.Fatalf("フォルダ指定のエラーが想定と違います: %v", err)
+	}
+	if runtime.GOOS != "windows" {
+		link := filepath.Join(outDir, "dirlink")
+		if err := os.Symlink(dir, link); err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, "dirlink")
+		if err := createZip(srcDir, link); err == nil || !strings.Contains(err.Error(), "圧縮先がフォルダです") {
+			t.Fatalf("フォルダへのリンクのエラーが想定と違います: %v", err)
+		}
+	}
+	assertDirNames(t, outDir, want)
+	assertDirNames(t, dir, nil)
+}
+
+// Issue #424: dst の親が存在しなければ ErrNotExist で、文面に dst を含む。
+func TestCreateZipDestParentMissing(t *testing.T) {
+	srcDir := makeOkZipSrc(t)
+	dst := filepath.Join(t.TempDir(), "nope", "out.zip")
+	err := createZip(srcDir, dst)
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("ErrNotExist が返りません: %v", err)
+	}
+	if !strings.Contains(err.Error(), dst) {
+		t.Errorf("エラー文面に圧縮先が含まれません: %v", err)
+	}
 }
 
 // Issue #330: 出力先の Close 失敗が writeZip のエラーとして返る。
