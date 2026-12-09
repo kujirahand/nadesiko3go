@@ -13,7 +13,7 @@ import (
 func mathImpls(m map[string]Impl) {
 	m["引"] = binaryNumber(func(a, b value.Value) float64 { return value.ToNumber(a) - value.ToNumber(b) })
 	m["割"] = binaryNumber(func(a, b value.Value) float64 { return value.ToNumber(a) / value.ToNumber(b) })
-	m["割余"] = binaryNumber(func(a, b value.Value) float64 { return math.Mod(value.ToNumber(a), value.ToNumber(b)) })
+	m["割余"] = binaryNumber(func(a, b value.Value) float64 { return value.FloatMod(value.ToNumber(a), value.ToNumber(b)) })
 	m["倍"] = binaryNumber(value.Mul)
 	m["掛"] = func(_ Context, a []value.Value) (value.Value, error) {
 		left, count := arg(a, 0), int(value.ToNumber(arg(a, 1)))

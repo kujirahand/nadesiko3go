@@ -63,7 +63,7 @@ func stringImpls(m map[string]Impl) {
 	// --- 部分文字列 ---
 
 	m["文字抜出"] = func(_ Context, a []value.Value) (value.Value, error) {
-		runes := []rune(str(a, 0))
+		s := validUTF8(str(a, 0))
 		start := int(value.ToNumber(arg(a, 1)))
 		count := int(value.ToNumber(arg(a, 2)))
 		if count <= 0 {
@@ -71,45 +71,55 @@ func stringImpls(m map[string]Impl) {
 		}
 		// 負の開始位置は末尾から数える
 		if start < 0 {
-			start = len(runes) + start + 1
+			start = runeLen(s) + start + 1
 			if start < 0 {
 				start = 1
 			}
 		}
-		return value.String(string(sliceRunes(runes, start-1, start+count-1))), nil
+		return value.String(sliceByRune(s, start-1, start+count-1)), nil
 	}
 	m["文字抜き出"] = m["文字抜出"] // @文字列SのA文字目からCNT文字を抽出する(Aが0未満の時は後ろからA文字目からCNT文字を抽出)(『文字抜出』の別名) // @もじぬきだし
 	m["MID"] = m["文字抜出"]
 	m["文字左部分"] = func(_ Context, a []value.Value) (value.Value, error) {
-		runes := []rune(str(a, 0))
-		return value.String(string(sliceRunes(runes, 0, int(value.ToNumber(arg(a, 1)))))), nil
+		return value.String(sliceByRune(validUTF8(str(a, 0)), 0, int(value.ToNumber(arg(a, 1))))), nil
 	}
 	m["LEFT"] = m["文字左部分"]
 	m["文字右部分"] = func(_ Context, a []value.Value) (value.Value, error) {
-		runes := []rune(str(a, 0))
-		start := len(runes) - int(value.ToNumber(arg(a, 1)))
+		s := validUTF8(str(a, 0))
+		start := runeLen(s) - int(value.ToNumber(arg(a, 1)))
 		if start < 0 {
 			start = 0
 		}
-		return value.String(string(sliceRunes(runes, start, len(runes)))), nil
+		return value.String(sliceByRune(s, start, runeLen(s))), nil
 	}
 	m["RIGHT"] = m["文字右部分"]
 	m["文字挿入"] = func(_ Context, a []value.Value) (value.Value, error) {
-		runes := []rune(str(a, 0))
+		s := validUTF8(str(a, 0))
 		at := int(value.ToNumber(arg(a, 1)))
 		if at <= 0 {
 			at = 1
 		}
-		if at > len(runes)+1 {
-			at = len(runes) + 1
-		}
-		return value.String(string(runes[:at-1]) + str(a, 2) + string(runes[at-1:])), nil
+		// 範囲外は末尾に挿入する (byteOffsetOfRune が末尾へ丸める)
+		off := byteOffsetOfRune(s, at-1)
+		return value.String(s[:off] + str(a, 2) + s[off:]), nil
 	}
 	m["文字削除"] = func(_ Context, a []value.Value) (value.Value, error) {
-		runes := []rune(str(a, 0))
+		s := validUTF8(str(a, 0))
 		start := int(value.ToNumber(arg(a, 1))) - 1
 		count := int(value.ToNumber(arg(a, 2)))
-		return value.String(string(spliceRunes(runes, start, count))), nil
+		if start < 0 {
+			// 負の開始位置は末尾から数える (Array.prototype.splice と同じ)
+			start = runeLen(s) + start
+			if start < 0 {
+				start = 0
+			}
+		}
+		if count < 0 {
+			count = 0
+		}
+		from := byteOffsetOfRune(s, start)
+		to := from + byteOffsetOfRune(s[from:], count)
+		return value.String(s[:from] + s[to:]), nil
 	}
 
 	// --- 検索と置換 ---
@@ -133,6 +143,9 @@ func stringImpls(m map[string]Impl) {
 	}
 	m["置換"] = func(_ Context, a []value.Value) (value.Value, error) {
 		// split して join するので、区切り文字が空なら間に挟み込む形になる
+		if str(a, 1) != "" {
+			return value.String(strings.ReplaceAll(str(a, 0), str(a, 1), str(a, 2))), nil
+		}
 		return value.String(strings.Join(splitString(str(a, 0), str(a, 1)), str(a, 2))), nil
 	}
 	m["単置換"] = func(_ Context, a []value.Value) (value.Value, error) {
@@ -390,9 +403,15 @@ const (
 	halfWidthVoicedKana = "ｶﾞｷﾞｸﾞｹﾞｺﾞｻﾞｼﾞｽﾞｾﾞｿﾞﾀﾞﾁﾞﾂﾞﾃﾞﾄﾞﾊﾞﾋﾞﾌﾞﾍﾞﾎﾞﾊﾟﾋﾟﾌﾟﾍﾟﾎﾟｳﾞ"
 )
 
+// 変換表は初期化時に1度だけ作る (呼び出しごとの []rune 変換を避ける)
+var (
+	kanaFull, kanaHalf             = []rune(fullWidthKana), []rune(halfWidthKana)
+	kanaVoicedFull, kanaVoicedHalf = []rune(fullWidthVoicedKana), []rune(halfWidthVoicedKana)
+)
+
 func katakanaToFullWidth(s string) string {
-	full, half := []rune(fullWidthKana), []rune(halfWidthKana)
-	voicedFull, voicedHalf := []rune(fullWidthVoicedKana), []rune(halfWidthVoicedKana)
+	full, half := kanaFull, kanaHalf
+	voicedFull, voicedHalf := kanaVoicedFull, kanaVoicedHalf
 	var b strings.Builder
 	runes := []rune(s)
 	for i := 0; i < len(runes); i++ {
@@ -417,8 +436,8 @@ func katakanaToFullWidth(s string) string {
 }
 
 func katakanaToHalfWidth(s string) string {
-	full, half := []rune(fullWidthKana), []rune(halfWidthKana)
-	voicedFull, voicedHalf := []rune(fullWidthVoicedKana), []rune(halfWidthVoicedKana)
+	full, half := kanaFull, kanaHalf
+	voicedFull, voicedHalf := kanaVoicedFull, kanaVoicedHalf
 	var b strings.Builder
 	for _, r := range s {
 		if i := runeIndex(voicedFull, r); i >= 0 {
@@ -526,18 +545,55 @@ func mapRunes(f func(rune) rune) Impl {
 // indexOfRunes reports the 1-based rune position of sub in s, searching from
 // the rune offset from. It reports 0 when sub does not occur.
 func indexOfRunes(s, sub string, from int) int {
-	runes := []rune(s)
+	s = validUTF8(s)
 	if from < 0 {
 		from = 0
 	}
-	if from > len(runes) {
+	off := byteOffsetOfRune(s, from)
+	if from > 0 && off == len(s) && runeLen(s) < from {
 		return 0
 	}
-	at := strings.Index(string(runes[from:]), sub)
+	rest := s[off:]
+	at := strings.Index(rest, sub)
 	if at < 0 {
 		return 0
 	}
-	return from + runeLen(string(runes[from:])[:at]) + 1
+	return from + runeLen(rest[:at]) + 1
+}
+
+// validUTF8 は不正なバイトを U+FFFD に置き換えた文字列を返す。従来の
+// []rune 変換と同じ結果になり、有効な UTF-8 ならコピーせずそのまま返す。
+func validUTF8(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	return string([]rune(s))
+}
+
+// byteOffsetOfRune は s の n 番目(0始まり)のルーンの先頭バイト位置を返す。
+// n が範囲外なら len(s) に丸める。全体を []rune へ変換せずに済む。
+func byteOffsetOfRune(s string, n int) int {
+	if n <= 0 {
+		return 0
+	}
+	i := 0
+	for ; n > 0 && i < len(s); n-- {
+		_, size := utf8.DecodeRuneInString(s[i:])
+		i += size
+	}
+	return i
+}
+
+// sliceByRune は sliceRunes(runes, i, j) 相当を文字列のまま行う。
+func sliceByRune(s string, i, j int) string {
+	if i < 0 {
+		i = 0
+	}
+	if i >= j {
+		return ""
+	}
+	from := byteOffsetOfRune(s, i)
+	return s[from : from+byteOffsetOfRune(s[from:], j-i)]
 }
 
 // sliceRunes takes runes[i:j], clamping both ends.

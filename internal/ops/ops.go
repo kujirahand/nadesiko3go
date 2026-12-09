@@ -13,8 +13,6 @@
 package ops
 
 import (
-	"math"
-
 	"github.com/kujirahand/nadesiko3go/internal/ir"
 	"github.com/kujirahand/nadesiko3go/internal/value"
 )
@@ -53,7 +51,7 @@ func binaryNumbers(op ir.BinaryOp, x, y float64) (value.Value, bool) {
 	case ir.BinDiv:
 		return value.Number(x / y), true
 	case ir.BinMod:
-		return value.Number(math.Mod(x, y)), true
+		return value.Number(value.FloatMod(x, y)), true
 	// NaN が絡む比較はGoも false になるので、順序判定を分ける必要はない
 	case ir.BinLt:
 		return value.Bool(x < y), true

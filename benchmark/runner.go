@@ -350,6 +350,9 @@ replace github.com/kujirahand/nadesiko3go => %s
 	md.WriteString("# なでしこ3 動作速度ベンチマーク\n\n")
 	md.WriteString("本家リポジトリ（TypeScript / Node.js 公式実装 `cnako3`）と、Go言語による本実装 `gonako`（バイトコードVM実行）、Goコード生成バックエンド `gogen`（Goネイティブコンパイル実行）、さらに比較の物差しとして同じアルゴリズムを素の **Node.js (JavaScript)** と **Python3** で書いたものを並べて測定した結果です。\n\n")
 
+	// 測定環境と測定結果の節は、過去の記録 (history/) にも同じ文面を残す。
+	// 範囲を覚えておき、README を書き終えてから切り出す。
+	envStart := md.Len()
 	md.WriteString("## 1. 測定環境\n\n")
 	md.WriteString(fmt.Sprintf("- **OS**: %s/%s\n", runtime.GOOS, runtime.GOARCH))
 	if goVersion != "" {
@@ -363,6 +366,8 @@ replace github.com/kujirahand/nadesiko3go => %s
 	}
 	md.WriteString(fmt.Sprintf("- **測定日**: %s\n", time.Now().Format("2006-01-02")))
 	md.WriteString(fmt.Sprintf("- **測定方法**: 各テストプログラムをウォームアップ後に %d 回実行し、平均実行時間を算出\n\n", runs))
+
+	envEnd := md.Len()
 
 	md.WriteString("## 2. 比較対象\n\n")
 	md.WriteString("| 対象 | 実行方式 | 特徴 |\n")
@@ -384,6 +389,7 @@ replace github.com/kujirahand/nadesiko3go => %s
 	}
 	md.WriteString("\n")
 
+	resultStart := md.Len()
 	md.WriteString("## 4. ベンチマーク測定結果\n\n")
 	md.WriteString("### 4.1 実行時間\n\n")
 	md.WriteString("| ベンチマーク項目 |")
@@ -446,6 +452,8 @@ replace github.com/kujirahand/nadesiko3go => %s
 		md.WriteString("※ 速度比（倍率）は `cnako3の所要時間 / 対象の所要時間` です（1.00x より大きいほど高速）。\n\n")
 	}
 
+	resultEnd := md.Len()
+
 	md.WriteString("## 5. 結果の考察と分析\n\n")
 
 	md.WriteString("### ① Go版が本家より速いところ\n\n")
@@ -454,7 +462,7 @@ replace github.com/kujirahand/nadesiko3go => %s
 	md.WriteString("**関数呼び出しが速い。** 再帰（Fibonacci）の差がもっとも大きく、これが合計を押し上げている最大の要因です。呼び出し1回あたりの割り当てを3個まで減らしてあります（docs/parser.md）。\n\n")
 
 	md.WriteString("### ② VM実行が本家より遅いところ\n\n")
-	md.WriteString("**数値ループはV8のJITに負けます。** 残っている弱点はCollatzで、ここだけは本家より遅いままです。V8はホットな数値ループを型を特殊化したマシン語に落としますが、`gonako` のVMはバイトコードインタプリタで、JITを持ちません。素のNode.js列と見比べると差の出どころがはっきりします。\n\n")
+	md.WriteString("**数値ループはV8のJITとの差が残ります。** 全ケースで本家を上回るようになりましたが（かつて本家より遅かったCollatzは、整数の剰余の近道で逆転。6章）、Mandelbrot・Collatzのような数値ループでは素のNode.jsとの差が大きいままです。V8はホットな数値ループを型を特殊化したマシン語に落としますが、`gonako` のVMはバイトコードインタプリタで、JITを持ちません。素のNode.js列と見比べると差の出どころがはっきりします。\n\n")
 	md.WriteString("値の持ち方も効いています。VMは値を `value.Value` に包んだまま扱い、演算のたびに包み直します。ここを詰めたのが次の gogen です。\n\n")
 
 	md.WriteString("### ③ gogen (Goネイティブ生成) は数値計算で本家を追い越します\n\n")
@@ -468,7 +476,7 @@ replace github.com/kujirahand/nadesiko3go => %s
 	md.WriteString("Node.js と Python3 の列は、**言語処理系そのものの地力**を示す物差しです。なでしこの列と直接勝ち負けを競わせるためのものではありません（なでしこ側は日本語の構文解析とプラグイン命令の呼び出しを通るぶん、同じ計算でも手数が増えます）。\n\n")
 	md.WriteString("読み方の目安は次のとおりです。\n\n")
 	md.WriteString("- **20ms前後はプロセス起動のぶん**です。`node` も `python3` も、何もしないスクリプトで20ms台かかります。数十msで終わるテスト（String・Dict・QuickSort）でネイティブバイナリの `gogen` が勝つのは、主にこの起動コストの差です。\n")
-	md.WriteString("- **Node.js (素のJS) が強いのは数値ループと再帰**です。V8のJITが効く領域で、Fibonacci と Collatz では `gogen` もまだ届きません。逆に配列・文字列・辞書が主体のケースでは、起動コストを含めると `gogen` が上回ります。\n")
+	md.WriteString("- **Node.js (素のJS) が強いのは数値ループと再帰**です。V8のJITが効く領域で、Fibonacci では `gogen` もまだ届きません（Collatz は剰余の近道で並びました）。逆に配列・文字列・辞書が主体のケースでは、起動コストを含めると `gogen` が上回ります。\n")
 	md.WriteString("- **Python3 は全体に重め**です。`gonako` のVMはバイトコードインタプリタという点ではCPythonと同じ方式ですが、値表現がGoの構造体で固定サイズ・ヒープ割り当てが少ないぶん有利で、全ケースで上回っています。\n")
 	md.WriteString("- **cnako3 と 素のNode.js の差**が、そのまま「なでしこ処理系の上乗せ分」の目安になります。同様に `gonako` と `gogen` の差が、Go版におけるVM実行のオーバーヘッドです。\n\n")
 
@@ -506,6 +514,19 @@ replace github.com/kujirahand/nadesiko3go => %s
 	md.WriteString("演算とループが主体のもの（Collatz・Sieve・Mandelbrot）ほど効き、命令呼び出しが主体のもの（String）は変わりません。`Load;Load;Binary` を1命令にまとめる最適化なので、素直な結果です。\n\n")
 	md.WriteString("`internal/vm/bench_test.go` の合成ケースでも同じ傾向で、Loop -18%、Calls -11%、Recursion -5% でした。\n\n")
 
+	md.WriteString("### 整数の剰余の近道と、エラー監視のない関数の defer 省略 (2026-12-10)\n")
+	md.WriteString("\n")
+	md.WriteString("プロファイルを取ると、Collatz は実行時間の52%が `math.Mod` でした。Goの `math.Mod` は商の桁数ぶんループする汎用実装で、`現値 % 2` のような整数の剰余でも重いためです。両辺が安全な整数範囲（±2^53-1）の整数なら `int64` の剰余で求める `value.FloatMod` を足し、VM・gogenランタイム・`割余` で使うようにしました。浮動小数点の剰余は常に正確なので結果は `math.Mod` と一致します（`-4 % 2` が `-0` になる点も含めて `internal/value/floatmod_test.go` で総当たり確認）。\n")
+	md.WriteString("\n")
+	md.WriteString("あわせて、`エラー監視` を含まない関数は `protect` の `defer`/`recover` を通らずに実行するようにしました（ハンドラがなければ再 panic するだけなので挙動は同じ）。\n")
+	md.WriteString("\n")
+	md.WriteString("| ベンチマーク項目 | gonako VM 前 | gonako VM 後 | 差 |\n")
+	md.WriteString("|---|---:|---:|---:|\n")
+	md.WriteString("| Collatz（剰余の近道） | 300 ms | 130 ms | **-57%** |\n")
+	md.WriteString("| Fibonacci（defer 省略） | 175 ms | 158 ms | **-9%** |\n")
+	md.WriteString("\n")
+	md.WriteString("（VMの数字は変更前後のテストバイナリを交互に3回ずつ回した中央値。gogenの Collatz も同じ日の通しの測定で 131.7 ms → 29.7 ms になり、素の Node.js と並びました。）\n")
+	md.WriteString("\n")
 	md.WriteString("## 7. ベンチマークの再実行方法\n\n")
 	md.WriteString("以下のコマンドで、すべてのテストのビルド、測定、および本ドキュメントの再生成が自動で行われます。\n\n")
 	md.WriteString("```bash\n")
@@ -517,9 +538,47 @@ replace github.com/kujirahand/nadesiko3go => %s
 	md.WriteString("`node` や `python3` が見つからない環境では、その処理系の列だけを飛ばして測定します（本家 `cnako3` の実行には Node.js が必要です）。\n\n")
 	md.WriteString("本ドキュメントは `runner.go` が全体を生成します。**README.md を直接編集しても次の実行で消える**ので、文章を足すときは `runner.go` の生成部を直してください。\n")
 
+	// --- 過去の記録 ---
+	// README は毎回作り直すので、測定値は history/ に日付ごとのファイルとして残す。
+	// 同じ日に何度か測ったときは、その日の最後の結果で上書きする。
+	date := time.Now().Format("2006-01-02")
+	historyDir := filepath.Join(benchDir, "history")
+	if err := os.MkdirAll(historyDir, 0755); err != nil {
+		panic(err)
+	}
+	var hist bytes.Buffer
+	hist.WriteString(fmt.Sprintf("# ベンチマーク測定記録 %s\n\n", date))
+	if commit := commandVersion("git", "-C", repoRoot, "rev-parse", "--short", "HEAD"); commit != "" {
+		hist.WriteString(fmt.Sprintf("- **測定時のコミット**: `%s`\n\n", commit))
+	}
+	all := md.Bytes()
+	hist.Write(all[envStart:envEnd])
+	hist.Write(all[resultStart:resultEnd])
+	historyPath := filepath.Join(historyDir, date+".md")
+	if err := os.WriteFile(historyPath, hist.Bytes(), 0644); err != nil {
+		panic(err)
+	}
+
+	md.WriteString("\n## 8. 過去の測定記録\n\n")
+	md.WriteString("`runner.go` を実行するたびに、測定環境と測定結果を [`history/`](./history) に日付ごとのファイルとして残します（同じ日に再測定すると、その日のファイルを上書きします）。マシンの状態で絶対値が動くので、日をまたいだ比較は目安としてください（5章⑤）。\n\n")
+	if entries, err := os.ReadDir(historyDir); err == nil {
+		var names []string
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".md") {
+				names = append(names, e.Name())
+			}
+		}
+		// 新しい記録を上に並べる
+		sort.Sort(sort.Reverse(sort.StringSlice(names)))
+		for _, n := range names {
+			md.WriteString(fmt.Sprintf("- [%s](./history/%s)\n", strings.TrimSuffix(n, ".md"), n))
+		}
+	}
+
 	readmePath := filepath.Join(benchDir, "README.md")
 	if err := os.WriteFile(readmePath, md.Bytes(), 0644); err != nil {
 		panic(err)
 	}
+	fmt.Printf("[記録] %s に測定結果を保存しました。\n", historyPath)
 	fmt.Printf("\n[完了] 結果を %s に保存しました。\n", readmePath)
 }

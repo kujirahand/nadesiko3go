@@ -17,7 +17,14 @@ import (
 //
 // The resume lives here rather than in the interpreter loop because the error
 // can come from anywhere: an instruction, a command, or a nested call.
-func (m *VM) run(f *frame) value.Value {
+//
+// hasTry says whether the function contains OpTry (エラー監視). Without one,
+// protect's defer/recover would only re-panic, so the loop runs directly and
+// each call saves a defer and a recover (再帰が主体のケースで効く)。
+func (m *VM) run(f *frame, hasTry bool) value.Value {
+	if !hasTry {
+		return m.execute(f, 0)
+	}
 	pc := 0
 	for {
 		result, handled, target := m.protect(f, pc)
