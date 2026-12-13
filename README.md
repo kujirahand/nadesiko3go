@@ -35,6 +35,33 @@ brew install gonako && brew install --cask gonako-gui
 
 ※ Linuxで `gonako-gui` を実行するには、[ソースコードからビルド](#go言語でソースコードからインストール)して利用してください。
 
+### アンインストール
+
+**macOS / Linux (ターミナル):** (`GONAKO_INSTALL_DIR` を指定してインストールした場合は同じ値を指定してください)
+
+```bash
+curl -fsSL https://nadesi.com/install/gonako | bash -s -- --uninstall
+# ダウンロードした install.sh を使う場合
+bash install.sh --uninstall
+```
+
+**Windows (PowerShell):**
+
+```powershell
+# ダウンロードした install.ps1 を使う場合
+.\install.ps1 -Uninstall
+# ワンライナー (iex では引数を渡せないため環境変数で指定)
+$env:GONAKO_UNINSTALL=1; irm https://nadesi.com/install/gonako | iex
+```
+
+**Homebrew でインストールした場合:**
+
+```bash
+brew uninstall gonako && brew uninstall --cask gonako-gui
+```
+
+※ macOS / Linux では、シェルの設定ファイルに追加した PATH の行は自動では戻しません。不要なら手動で取り除いてください。
+
 ----------------------------
 
 ## インストールした後は？

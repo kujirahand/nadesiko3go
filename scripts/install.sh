@@ -7,8 +7,161 @@ set -euo pipefail
 # または:
 #   curl -fsSL https://raw.githubusercontent.com/kujirahand/nadesiko3go/master/scripts/install.sh | bash
 
+#
+# アンインストール:
+#   curl -fsSL https://nadesi.com/install/gonako | bash -s -- --uninstall
+# またはダウンロードした install.sh に対して:
+#   bash install.sh --uninstall
+
 REPO="kujirahand/nadesiko3go"
 DEFAULT_VERSION="3.8.13"
+
+usage() {
+  cat <<'EOF'
+nadesiko3go (gonako & gonako-gui) インストーラー
+
+使い方:
+  インストール:
+    curl -fsSL https://nadesi.com/install/gonako | bash
+  アンインストール:
+    curl -fsSL https://nadesi.com/install/gonako | bash -s -- --uninstall
+    (ダウンロードした場合) bash install.sh --uninstall
+
+オプション:
+  --uninstall   gonako / gonako-gui を削除する
+  -h, --help    この使い方を表示する
+
+環境変数:
+  GONAKO_INSTALL_DIR  インストール先 (アンインストール時は未指定なら /usr/local/bin と ~/.local/bin の両方が対象)
+  GONAKO_APPLICATIONS_DIR  macOS の .app の配置先 (既定: /Applications)
+  GONAKO_VERSION      インストールするバージョン
+EOF
+}
+
+# インストール先の決定 (インストール・アンインストールで同じ規則を使う)
+resolve_install_dir() {
+  local dir="${GONAKO_INSTALL_DIR:-}"
+  if [ -z "$dir" ]; then
+    if [ -w "/usr/local/bin" ]; then
+      dir="/usr/local/bin"
+    else
+      dir="$HOME/.local/bin"
+    fi
+  fi
+  printf '%s\n' "$dir"
+}
+
+# アンインストール (ネットワークアクセスはしない)
+# 削除に失敗したものがあれば 1 を返す
+uninstall() {
+  local os removed=0 failed=0 skipped=0 path target d link apps_dir
+  local dirs=() targets=()
+  os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+
+  # 対象ディレクトリ: 指定があればそこだけ。未指定なら sudo 有無の両方の標準先を見る
+  if [ -n "${GONAKO_INSTALL_DIR:-}" ]; then
+    dirs=("$GONAKO_INSTALL_DIR")
+  else
+    dirs=("/usr/local/bin" "$HOME/.local/bin")
+  fi
+
+  echo "===> なでしこ3 をアンインストールします (対象: ${dirs[*]})"
+
+  for d in "${dirs[@]}"; do
+    targets+=("file:$d/gonako" "file:$d/gonako-gui")
+  done
+  if [ "$os" = "darwin" ]; then
+    apps_dir="${GONAKO_APPLICATIONS_DIR:-/Applications}"
+    targets+=("app:$apps_dir/gonako-gui.app" "app:$HOME/Applications/gonako-gui.app")
+  fi
+
+  for target in "${targets[@]}"; do
+    path="${target#*:}"
+    # 実体もシンボリックリンク (壊れたリンクを含む) も無ければ何もしない
+    if [ ! -e "$path" ] && [ ! -L "$path" ]; then
+      continue
+    fi
+
+    # Homebrew のリンクは巻き込まない (失敗扱いにもしない)
+    if [ -L "$path" ]; then
+      link="$(readlink "$path" 2>/dev/null || true)"
+      case "$link" in
+        */Cellar/*|*/Caskroom/*)
+          echo "  -> $path は Homebrew でインストールされたもののようです。brew uninstall を使ってください。"
+          skipped=$((skipped + 1))
+          continue
+          ;;
+      esac
+    fi
+
+    if [ "${target%%:*}" = "app" ]; then
+      # .app はディレクトリ (またはシンボリックリンク) のときだけ消す
+      if [ -d "$path" ] || [ -L "$path" ]; then
+        if rm -rf "$path"; then
+          echo "  -> 削除しました: $path"
+          removed=$((removed + 1))
+        else
+          echo "  [失敗] 削除できませんでした: $path" >&2
+          failed=$((failed + 1))
+        fi
+      else
+        echo "  [警告] ディレクトリではないため削除しません: $path" >&2
+        failed=$((failed + 1))
+      fi
+    else
+      # 通常ファイルまたはシンボリックリンクだけを消す (ディレクトリは消さない)
+      if [ -L "$path" ] || [ -f "$path" ]; then
+        if rm -f "$path"; then
+          echo "  -> 削除しました: $path"
+          removed=$((removed + 1))
+        else
+          echo "  [失敗] 削除できませんでした: $path" >&2
+          failed=$((failed + 1))
+        fi
+      else
+        echo "  [警告] 通常ファイルではないため削除しません: $path" >&2
+        failed=$((failed + 1))
+      fi
+    fi
+  done
+
+  if [ "$failed" -gt 0 ]; then
+    echo "エラー: $failed 件の削除に失敗しました。" >&2
+    return 1
+  fi
+  if [ "$removed" -eq 0 ] && [ "$skipped" -eq 0 ]; then
+    echo "なでしこ3 はインストールされていません。"
+  elif [ "$removed" -eq 0 ]; then
+    echo "===> 削除したものはありませんでした。"
+  else
+    echo "===> アンインストールが完了しました。"
+  fi
+  echo ""
+  echo "注意: シェルの設定ファイル (~/.zshrc や ~/.bashrc) に PATH を追加していた場合は、"
+  echo "      対象ディレクトリを指す export PATH の行を手動で取り除いてください。"
+}
+
+# 引数の解析 (バージョン決定やネットワークアクセスより前に行う)
+MODE="install"
+for arg in "$@"; do
+  case "$arg" in
+    --uninstall) MODE="uninstall" ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "エラー: 未知のオプションです ($arg)" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+if [ "$MODE" = "uninstall" ]; then
+  uninstall
+  exit $?
+fi
 
 # バージョンの決定
 if [ -n "${GONAKO_VERSION:-}" ]; then
@@ -44,14 +197,7 @@ case "$ARCH" in
 esac
 
 # インストール先の決定 (CLI)
-INSTALL_DIR="${GONAKO_INSTALL_DIR:-}"
-if [ -z "$INSTALL_DIR" ]; then
-  if [ -w "/usr/local/bin" ]; then
-    INSTALL_DIR="/usr/local/bin"
-  else
-    INSTALL_DIR="$HOME/.local/bin"
-  fi
-fi
+INSTALL_DIR="$(resolve_install_dir)"
 mkdir -p "$INSTALL_DIR"
 
 # ----------------------------------------------------
