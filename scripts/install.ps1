@@ -33,6 +33,7 @@ if ($Uninstall) {
     Write-Host "===> なでしこ3 をアンインストールします (インストール先: $installDir)" -ForegroundColor Cyan
 
     $removed = 0
+    $failed = 0
 
     # 実行ファイルとデスクトップのショートカットを削除
     # (デスクトップの場所が取得できない環境ではショートカットを対象から外す)
@@ -49,6 +50,7 @@ if ($Uninstall) {
             Remove-Item -LiteralPath $t -Force -ErrorAction SilentlyContinue
             if (Test-Path -LiteralPath $t) {
                 Write-Host "  [失敗] 削除できませんでした: $t" -ForegroundColor Red
+                $failed++
             } else {
                 Write-Host "  -> 削除しました: $t" -ForegroundColor Green
                 $removed++
@@ -57,6 +59,8 @@ if ($Uninstall) {
     }
 
     # PATH から installDir だけを取り除く (末尾の \ や大文字小文字の違いを吸収)
+    # ただし削除に失敗したファイルが残っている場合は、実行ファイルが残ったまま
+    # PATH だけが外れてしまうのを避けるため、PATH は変更しない
     $normalize = { param($p) $p.Trim().TrimEnd('\').ToLowerInvariant() }
     $want = & $normalize $installDir
     $filter = {
@@ -65,35 +69,39 @@ if ($Uninstall) {
         $kept = @($pathValue.Split(';') | Where-Object { $_ -eq "" -or (& $normalize $_) -ne $want })
         return ($kept -join ';')
     }
-    # %VAR% を展開せずに読む (書き戻しで展開済みの値に置き換わるのを避ける)
-    $userPath = $null
-    try {
-        $envKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment")
-        if ($envKey) {
-            $userPath = $envKey.GetValue("Path", $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-            $envKey.Close()
-        }
-    } catch {
+    if ($failed -gt 0) {
+        Write-Host "  -> 削除に失敗したファイルがあるため、PATH は変更しませんでした。" -ForegroundColor Yellow
+    } else {
+        # %VAR% を展開せずに読む (書き戻しで展開済みの値に置き換わるのを避ける)
         $userPath = $null
-    }
-    if (-not $userPath) {
-        $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-    }
-    if ($userPath) {
-        $newUserPath = & $filter $userPath
-        if ($newUserPath -ne $userPath) {
-            [Environment]::SetEnvironmentVariable("Path", $newUserPath, "User")
-            Write-Host "  -> ユーザー環境変数 PATH から $installDir を取り除きました。" -ForegroundColor Green
-            $removed++
+        try {
+            $envKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment")
+            if ($envKey) {
+                $userPath = $envKey.GetValue("Path", $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                $envKey.Close()
+            }
+        } catch {
+            $userPath = $null
         }
-    }
-    if ($env:Path) {
-        $env:Path = & $filter $env:Path
+        if (-not $userPath) {
+            $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+        }
+        if ($userPath) {
+            $newUserPath = & $filter $userPath
+            if ($newUserPath -ne $userPath) {
+                [Environment]::SetEnvironmentVariable("Path", $newUserPath, "User")
+                Write-Host "  -> ユーザー環境変数 PATH から $installDir を取り除きました。" -ForegroundColor Green
+                $removed++
+            }
+        }
+        if ($env:Path) {
+            $env:Path = & $filter $env:Path
+        }
     }
 
     # 空になったフォルダを削除 (既定パスの場合は親の .gonako も)
     # 今回の実行で何かを取り除いた場合だけ行う
-    if (($removed -gt 0) -and (Test-Path -LiteralPath $installDir) -and -not (Get-ChildItem -LiteralPath $installDir -Force -ErrorAction SilentlyContinue)) {
+    if (($failed -eq 0) -and ($removed -gt 0) -and (Test-Path -LiteralPath $installDir) -and -not (Get-ChildItem -LiteralPath $installDir -Force -ErrorAction SilentlyContinue)) {
         Remove-Item -LiteralPath $installDir -Force -ErrorAction SilentlyContinue
         Write-Host "  -> 空のフォルダを削除しました: $installDir" -ForegroundColor Green
         if ((& $normalize $installDir) -eq (& $normalize $defaultDir)) {
@@ -105,7 +113,9 @@ if ($Uninstall) {
         }
     }
 
-    if ($removed -eq 0) {
+    if ($failed -gt 0) {
+        Write-Host "エラー: $failed 件の削除に失敗したため、アンインストールは完了していません。対象ファイルが使用中でないか確認して、もう一度実行してください。" -ForegroundColor Red
+    } elseif ($removed -eq 0) {
         Write-Host "なでしこ3 はインストールされていません。" -ForegroundColor Yellow
     } else {
         Write-Host "===> アンインストールが完了しました。" -ForegroundColor Green
