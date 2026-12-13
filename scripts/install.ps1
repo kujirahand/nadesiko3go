@@ -3,11 +3,116 @@
 #   irm https://nadesi.com/install/gonako | iex
 # または:
 #   irm https://raw.githubusercontent.com/kujirahand/nadesiko3go/master/scripts/install.ps1 | iex
+#
+# アンインストール:
+#   .\install.ps1 -Uninstall
+# iex で実行する場合は引数を渡せないため、環境変数で指定する:
+#   $env:GONAKO_UNINSTALL=1; irm https://nadesi.com/install/gonako | iex
+param([switch]$Uninstall)
 
 $ErrorActionPreference = "Stop"
 
 $repo = "kujirahand/nadesiko3go"
 $defaultVersion = "3.8.13"
+
+# アンインストール指定の判定 (-Uninstall または環境変数 GONAKO_UNINSTALL が 1 / true)
+if ($env:GONAKO_UNINSTALL -and ($env:GONAKO_UNINSTALL -eq "1" -or $env:GONAKO_UNINSTALL -ieq "true")) {
+    $Uninstall = $true
+}
+
+if ($Uninstall) {
+    # 同じセッションで続けて通常インストールを実行しても誤作動しないよう、早めに消す
+    Remove-Item Env:GONAKO_UNINSTALL -ErrorAction SilentlyContinue
+
+    # インストール先フォルダ (インストール時と同じ規則)
+    $installDir = $env:GONAKO_INSTALL_DIR
+    if (-not $installDir) {
+        $installDir = Join-Path $HOME ".gonako\bin"
+    }
+    $defaultDir = Join-Path $HOME ".gonako\bin"
+    Write-Host "===> なでしこ3 をアンインストールします (インストール先: $installDir)" -ForegroundColor Cyan
+
+    $removed = 0
+
+    # 実行ファイルとデスクトップのショートカットを削除
+    # (デスクトップの場所が取得できない環境ではショートカットを対象から外す)
+    $targets = @(
+        (Join-Path $installDir "gonako.exe"),
+        (Join-Path $installDir "gonako-gui.exe")
+    )
+    $desktopDir = [Environment]::GetFolderPath("Desktop")
+    if ($desktopDir) {
+        $targets += (Join-Path $desktopDir "なでしこ3 - gonako.lnk")
+    }
+    foreach ($t in $targets) {
+        if (Test-Path -LiteralPath $t) {
+            Remove-Item -LiteralPath $t -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $t) {
+                Write-Host "  [失敗] 削除できませんでした: $t" -ForegroundColor Red
+            } else {
+                Write-Host "  -> 削除しました: $t" -ForegroundColor Green
+                $removed++
+            }
+        }
+    }
+
+    # PATH から installDir だけを取り除く (末尾の \ や大文字小文字の違いを吸収)
+    $normalize = { param($p) $p.Trim().TrimEnd('\').ToLowerInvariant() }
+    $want = & $normalize $installDir
+    $filter = {
+        param($pathValue)
+        if (-not $pathValue) { return $pathValue }
+        $kept = @($pathValue.Split(';') | Where-Object { $_ -eq "" -or (& $normalize $_) -ne $want })
+        return ($kept -join ';')
+    }
+    # %VAR% を展開せずに読む (書き戻しで展開済みの値に置き換わるのを避ける)
+    $userPath = $null
+    try {
+        $envKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment")
+        if ($envKey) {
+            $userPath = $envKey.GetValue("Path", $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            $envKey.Close()
+        }
+    } catch {
+        $userPath = $null
+    }
+    if (-not $userPath) {
+        $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    }
+    if ($userPath) {
+        $newUserPath = & $filter $userPath
+        if ($newUserPath -ne $userPath) {
+            [Environment]::SetEnvironmentVariable("Path", $newUserPath, "User")
+            Write-Host "  -> ユーザー環境変数 PATH から $installDir を取り除きました。" -ForegroundColor Green
+            $removed++
+        }
+    }
+    if ($env:Path) {
+        $env:Path = & $filter $env:Path
+    }
+
+    # 空になったフォルダを削除 (既定パスの場合は親の .gonako も)
+    # 今回の実行で何かを取り除いた場合だけ行う
+    if (($removed -gt 0) -and (Test-Path -LiteralPath $installDir) -and -not (Get-ChildItem -LiteralPath $installDir -Force -ErrorAction SilentlyContinue)) {
+        Remove-Item -LiteralPath $installDir -Force -ErrorAction SilentlyContinue
+        Write-Host "  -> 空のフォルダを削除しました: $installDir" -ForegroundColor Green
+        if ((& $normalize $installDir) -eq (& $normalize $defaultDir)) {
+            $parentDir = Split-Path $installDir -Parent
+            if ((Test-Path -LiteralPath $parentDir) -and -not (Get-ChildItem -LiteralPath $parentDir -Force -ErrorAction SilentlyContinue)) {
+                Remove-Item -LiteralPath $parentDir -Force -ErrorAction SilentlyContinue
+                Write-Host "  -> 空のフォルダを削除しました: $parentDir" -ForegroundColor Green
+            }
+        }
+    }
+
+    if ($removed -eq 0) {
+        Write-Host "なでしこ3 はインストールされていません。" -ForegroundColor Yellow
+    } else {
+        Write-Host "===> アンインストールが完了しました。" -ForegroundColor Green
+    }
+    # iex で実行してもユーザーのセッションを閉じないよう、exit ではなく return で終える
+    return
+}
 
 # バージョンの決定
 $version = $env:GONAKO_VERSION
