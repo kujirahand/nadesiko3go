@@ -85,12 +85,18 @@ type Loop struct {
 	nextID host.TimerID
 	seq    uint64
 
-	// MaxCallbacks bounds how many callbacks one run may dispatch, so that a
+	// MaxCallbacks bounds how many callbacks one RunUntil/RunUntilIdle call
+	// may dispatch (1回の呼び出しあたり。呼び出しごとに数え直す), so that a
 	// repeating timer nobody stops cannot hang the process.
 	MaxCallbacks int
 	dispatched   int
-	external     []externalEvent
-	polling      bool
+	// running は RunUntil/RunUntilIdle の入れ子の深さ。dispatched の
+	// 数え直しは一番外側の呼び出しだけで行う。コールバックの中の
+	// 『秒待つ』等で入れ子に呼ばれたときにまで数え直すと、即時に
+	// 再登録し続けるコールバックを上限で止められなくなる (#588)。
+	running  int
+	external []externalEvent
+	polling  bool
 }
 
 // externalEventは受信の確認も実行もVMと同じスレッドで行う。
@@ -228,6 +234,11 @@ type Dispatch func(host.CallbackID) error
 // The clock ends at until even when nothing was scheduled, which is what makes
 // 『N秒待つ』 move time forward.
 func (l *Loop) RunUntil(until time.Time, dispatch Dispatch) error {
+	if l.running == 0 {
+		l.dispatched = 0
+	}
+	l.running++
+	defer func() { l.running-- }()
 	for {
 		next := l.nextDue()
 		if next == nil || next.at.After(until) {
@@ -250,6 +261,11 @@ func (l *Loop) RunUntil(until time.Time, dispatch Dispatch) error {
 // sits at the head of the queue is skipped rather than ending the drain,
 // so the one-shots behind it still run.
 func (l *Loop) RunUntilIdle(dispatch Dispatch) error {
+	if l.running == 0 {
+		l.dispatched = 0
+	}
+	l.running++
+	defer func() { l.running-- }()
 	for {
 		next := l.nextDueOneShot()
 		if next == nil {

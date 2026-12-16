@@ -401,7 +401,7 @@ func (m *VM) Run() (Result, error)
 - `Run` はmain関数を呼び、その後イベントキューを空になるまで処理する。
 - VMインスタンスは1回の `Run` にだけ使う。再実行は新しいVMを作る。
 - `Result.Globals` の並びは `Program.Globals` と同じにし、compat層が名前で取り出す。
-- 命令数上限は壊れたIRや無限ループでcompat実行全体が止まるのを防ぐ。
+- 命令数上限は壊れたIRや無限ループでcompat実行全体が止まるのを防ぐ。入口（Run・タイマーのコールバック・外部からのCallFunc/InvokeCommand）ごとに数え直す予算で、コールバックの内側ではメインの消費を退避して復元する (#588)。
 
 ## 10. IR検証
 

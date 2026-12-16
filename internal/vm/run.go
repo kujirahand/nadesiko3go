@@ -1007,6 +1007,7 @@ func (m *VM) CallFunc(fn *value.Func, args []value.Value) (result value.Value, e
 	top := m.entry == 0
 	if top {
 		defer m.enter()()
+		defer m.popInstructionBudget(m.pushInstructionBudget())
 	}
 	state := m.CallState()
 	defer func() {
@@ -1089,6 +1090,11 @@ func (m *VM) CallCommand(name string, args []value.Value) (value.Value, error) {
 // InvokeCommand はVMの外（gonako-guiのwnako3ブリッジなど）から命令を呼ぶ。
 // 命令の中で起きたなでしこのエラーを、panicではなく通常のerrorとして返す。
 func (m *VM) InvokeCommand(name string, args []value.Value) (result value.Value, err error) {
+	// CallFunc と同様、実行の外からの呼び出しのときだけ入口として
+	// 命令数の予算を持ち直す (#588)。
+	if m.entry == 0 {
+		defer m.popInstructionBudget(m.pushInstructionBudget())
+	}
 	defer m.enter()()
 	state := m.CallState()
 	defer func() {
