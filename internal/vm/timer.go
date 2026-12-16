@@ -125,6 +125,8 @@ func (m *VM) dispatch(id host.CallbackID) error {
 		m.pendingTimerTarget = float64(callback.timerID)
 		defer func() { m.pendingTimerTarget = 0 }()
 	}
+	// コールバックごとにまっさらな命令数の予算を与える (#588)
+	defer m.popInstructionBudget(m.pushInstructionBudget())
 	_, err := m.CallFunc(callback.fn, callback.args)
 	return err
 }

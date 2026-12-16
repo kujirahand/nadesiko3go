@@ -97,13 +97,16 @@ type VM struct {
 	// instruction limit after every dispatch.
 	blockEnds [][]int32
 
-	// depth counts the nested calls, and executed counts the instructions
-	// run, so that a broken program stops instead of hanging.
-	depth    int
+	// depth counts the nested calls, so that a broken program stops instead
+	// of hanging.
+	depth int
+	// executed は、現在の入口（Run / タイマーのコールバック / 外部からの
+	// CallFunc・InvokeCommand）で実行した命令数。入口ごとに数え直す (#588)。
 	executed uint64
 	// extendedMaxInstructions は、上限到達時にユーザーが継続を選んだことで
 	// 延長された命令数の上限。フレームをまたいでも延長が効くように、execute の
-	// ローカルな上限ではなく VM 側に保持する (#449)。
+	// ローカルな上限ではなく VM 側に保持する (#449)。executed と同じ入口単位で
+	// 退避・復元する。
 	extendedMaxInstructions uint64
 	options                 Options
 
@@ -156,12 +159,15 @@ type Options struct {
 	// MaxFrames bounds how deep calls may nest.
 	MaxFrames int
 	// MaxInstructions は、継続確認までに実行できる命令数の上限。
+	// 1回の入口（Run、タイマーのコールバック、外部からの呼び出し）ごとの
+	// 予算で、入口ごとに数え直す (#588)。
 	// 0なら命令数の上限を無効にする。
 	MaxInstructions uint64
 	// LongtimeError は、命令数の上限に達したときに継続確認をせず、
 	// 従来どおり直ちにエラーにする（gonako の --longtime-error 用）。
 	LongtimeError bool
-	// MaxCallbacks bounds how many timer callbacks one run may dispatch.
+	// MaxCallbacks bounds how many timer callbacks one RunUntil/RunUntilIdle
+	// call may dispatch (1回のポンプあたり。呼び出しごとに数え直す, #588).
 	MaxCallbacks int
 	// DrainPendingCallbacks runs callbacks left in the event queue after main
 	// returns. Normal programs enable it; DocTest disables it to match cnako's
@@ -339,9 +345,34 @@ func (m *VM) enter() (leave func()) {
 	return func() { m.entry-- }
 }
 
+// instructionBudget は入口時点の命令数カウンタの退避値。
+type instructionBudget struct {
+	executed uint64
+	extended uint64
+}
+
+// pushInstructionBudget は命令数カウンタを0に戻し、元の値を返す。
+// popInstructionBudget で必ず元に戻すこと。
+// 『秒待つ』の途中で発火したコールバックはメイン実行の内側で動くので、
+// リセットではなく退避／復元にして、メインの累積を保つ (#588)。
+func (m *VM) pushInstructionBudget() instructionBudget {
+	saved := instructionBudget{executed: m.executed, extended: m.extendedMaxInstructions}
+	m.executed = 0
+	m.extendedMaxInstructions = 0
+	return saved
+}
+
+func (m *VM) popInstructionBudget(saved instructionBudget) {
+	m.executed = saved.executed
+	m.extendedMaxInstructions = saved.extended
+}
+
 // Run executes the program's entry function.
 func (m *VM) Run() (err error) {
 	defer m.enter()()
+	// メインには新しい予算を与える（復元はしない。Run後に executed を読める）
+	m.executed = 0
+	m.extendedMaxInstructions = 0
 	defer func() {
 		m.loop.CloseExternal()
 		m.hasExternal = false
