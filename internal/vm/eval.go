@@ -146,6 +146,10 @@ func (m *VM) runDynamicMain() (err error) {
 				err = nil
 				return
 			}
+			if _, ok := r.(stopPanic); ok {
+				err = ErrStopped
+				return
+			}
 			np, ok := r.(nakoPanic)
 			if !ok {
 				panic(r)

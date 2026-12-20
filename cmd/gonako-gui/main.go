@@ -75,6 +75,8 @@ type RunResult struct {
 	Output     string             `json:"output"`
 	Operations []guilib.Operation `json:"operations,omitempty"`
 	Error      string             `json:"error,omitempty"`
+	// Stopped は停止ボタンで止められたことを表す (#590)。エラーではない。
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // AppInfo contains metadata about the running gonako-gui application.
@@ -928,7 +930,8 @@ func main() {
 	}
 	defer tw.Close()
 
-	guiRuntime := &guiSession{window: newNativeWindowController(tw.Window)}
+	// エディタ実行は停止ボタンで止められるので、命令数の上限は外す (#590)
+	guiRuntime := &guiSession{window: newNativeWindowController(tw.Window), noInstructionLimit: true}
 	directWindow := newDirectNativeWindowController(tw.Window)
 
 	// wnako3（ブラウザ版なでしこ）のローダーとGo命令ブリッジ（#63）。
@@ -999,6 +1002,11 @@ func bindPrivilegedBridge(w *webview.Protected, guiRuntime *guiSession, directWi
 	})
 	_ = w.Bind("startNakoCode", func(code string) uint64 {
 		return guiRuntime.start(code, "gui.nako3", false, nil, nil)
+	})
+
+	// 実行中のプログラムへ停止を要求する (#590)
+	_ = w.Bind("stopNakoRun", func(runID uint64) bool {
+		return guiRuntime.stopRun(runID)
 	})
 
 	// 内蔵エディタ用。ファイル位置とウィンドウ表示モードも受け取る。

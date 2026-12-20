@@ -17,6 +17,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const docPreview = document.getElementById('doc-preview');
   const docFrame = document.getElementById('doc-frame');
   const btnRun = document.getElementById('btn-run');
+  const btnStop = document.getElementById('btn-stop');
   const btnSyntaxCheck = document.getElementById('btn-syntax-check');
   const btnNew = document.getElementById('btn-new');
   const newMenu = document.getElementById('new-menu');
@@ -50,6 +51,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // これが無いと前の実行のポーリングが生きたまま次の実行が始まり、
   // 出力欄に両方の出力が混ざる。
   let runInFlight = false;
+  // 停止ボタンの対象になる、実行中の本体の実行ID (#590)
+  let currentRunID = 0;
   let outputPanelOpen = true;
   let editorLayoutBeforeOutputClose = null;
 
@@ -2990,6 +2993,8 @@ document.addEventListener('DOMContentLoaded', () => {
     hideDocPreview();
     stopGUIPump();
     activeGUIRunID = 0;
+    btnStop.disabled = true;
+    currentRunID = 0;
 
     // 「ウィンドウ(GUI)」は別プロセス・別ウィンドウで動くので、エディタ側は
     // 起動を依頼するだけでポーリングも画面プレビューも行わない(#97)。
@@ -3025,12 +3030,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const startTime = performance.now();
+    const usesAsyncRun = typeof window.startNakoFile === 'function' && typeof window.pollNakoRun === 'function';
+    // 非同期実行のときだけ停止できる (#590)。同期フォールバックは実行中
+    // UIスレッドを塞ぐので、押せるのに効かないボタンにしない。
+    if (usesAsyncRun) btnStop.disabled = false;
 
     try {
       let result;
-      const usesAsyncRun = typeof window.startNakoFile === 'function' && typeof window.pollNakoRun === 'function';
       if (usesAsyncRun) {
         const runId = await window.startNakoFile(code, currentFilePath || '', isWindowMode);
+        currentRunID = runId;
         result = await waitForNakoRun(runId, isWindowMode);
       } else if (typeof window.runNakoFile === 'function') {
         result = await window.runNakoFile(code, currentFilePath || '', isWindowMode);
@@ -3055,7 +3064,15 @@ document.addEventListener('DOMContentLoaded', () => {
       // (runNakoFile) のときだけ data から取り出す。
       // ウィンドウモードでは『表示』は画面プレビューに描かれるので、
       // 出力欄にはエラーだけを出す。
-      if (data.error) {
+      if (data.stopped) {
+        // 停止ボタンで止めたのはエラーではない (#590)
+        stopGUIPump();
+        activeGUIRunID = 0;
+        execStatus.textContent = '停止しました';
+        execStatus.className = 'status-indicator';
+        setStatus('実行を停止しました');
+        if (!usesAsyncRun && !isWindowMode) output.textContent = data.output || '';
+      } else if (data.error) {
         if (!usesAsyncRun && !isWindowMode) output.textContent = data.output || '';
         output.textContent += (output.textContent ? '\n' : '') + data.error;
         output.className = 'output has-error';
@@ -3096,8 +3113,37 @@ document.addEventListener('DOMContentLoaded', () => {
     } finally {
       runInFlight = false;
       btnRun.disabled = false;
+      currentRunID = 0;
+      // 実行後もタイマーのポンプが続くときは、停止ボタンをポンプ停止用に残す
+      if (!activeGUIRunID) btnStop.disabled = true;
     }
   }
+
+  btnStop.addEventListener('click', async () => {
+    const target = currentRunID || activeGUIRunID;
+    if (!target || typeof window.stopNakoRun !== 'function') return;
+    btnStop.disabled = true;
+    let accepted = false;
+    try {
+      accepted = await window.stopNakoRun(target);
+    } catch {
+      accepted = false;
+    }
+    if (!accepted) {
+      // 停止が届かなかった (対象の実行がもう無いなど)。押せる状態に戻す。
+      if (runInFlight || activeGUIRunID) btnStop.disabled = false;
+      return;
+    }
+    if (!runInFlight) {
+      // 本体が終わった後のタイマー実行を止めた場合。ポンプも止める。
+      stopGUIPump();
+      activeGUIRunID = 0;
+      execStatus.textContent = '停止しました';
+      execStatus.className = 'status-indicator';
+      setStatus('実行を停止しました');
+    }
+    // 本体実行中の場合は、ポーリング側が stopped を受け取って表示する。
+  });
 
   // 整形前のオフセットoldOffsetを、整形後のnewText側のオフセットへ変換する。
   // 整形（format.Program）は行頭のインデントのほか、行内の空白・記号を書き換え、
