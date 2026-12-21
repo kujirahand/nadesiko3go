@@ -87,9 +87,26 @@ func (m *VM) Wait(seconds float64) error {
 		seconds = 0
 	}
 	if m.options.RealSleep && seconds > 0 {
-		time.Sleep(time.Duration(seconds * float64(time.Second)))
+		// 実時間で待つ間も停止要求に反応する (#590)。一括で眠ると
+		// 『60秒待つ』の間は停止ボタンが効かなくなってしまう。
+		deadline := time.Now().Add(time.Duration(seconds * float64(time.Second)))
+		for {
+			if m.stopRequested.Load() {
+				panic(stopPanic{})
+			}
+			remain := time.Until(deadline)
+			if remain <= 0 {
+				break
+			}
+			if remain > 10*time.Millisecond {
+				remain = 10 * time.Millisecond
+			}
+			time.Sleep(remain)
+		}
 	}
 	until := m.loop.Now().Add(time.Duration(seconds * float64(time.Second)))
+	// 停止要求はコールバック側の stopPanic がそのまま伝わるので、ここで
+	// エラーへの変換はしない (#590)。
 	return m.loop.RunUntil(until, m.dispatch)
 }
 

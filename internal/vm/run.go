@@ -77,6 +77,10 @@ dispatch:
 		if m.hasExternal {
 			m.PollExternalEvents()
 		}
+		// 外部からの停止要求 (#590)。ブロックを数える前に確認する。
+		if m.stopRequested.Load() {
+			panic(stopPanic{})
+		}
 		// Jump targets and the instruction after a control transfer are basic
 		// block starts. Charge a straight-line block once here instead of doing
 		// an increment and comparison for every dispatch in the hot loop.
@@ -1021,6 +1025,15 @@ func (m *VM) CallFunc(fn *value.Func, args []value.Value) (result value.Value, e
 				}
 				panic(r) // 実行中の命令からの呼び出しは、終了を素通りさせる (#337)
 			}
+			if _, ok := r.(stopPanic); ok {
+				// CallFunc の開始時には停止要求を消さない。実行中に立てられた
+				// 要求を、入口が消してしまわないため。
+				if top {
+					result, err = value.Undefined(), ErrStopped
+					return
+				}
+				panic(r) // 停止も終了と同じく素通りさせる (#590)
+			}
 			np, ok := r.(nakoPanic)
 			if !ok {
 				panic(r)
@@ -1103,6 +1116,10 @@ func (m *VM) InvokeCommand(name string, args []value.Value) (result value.Value,
 			m.RestoreCallState(state)
 			if _, ok := r.(exitPanic); ok {
 				result, err = value.Undefined(), nil // 終了は Host に記録済み (#337)
+				return
+			}
+			if _, ok := r.(stopPanic); ok {
+				result, err = value.Undefined(), ErrStopped
 				return
 			}
 			np, ok := r.(nakoPanic)

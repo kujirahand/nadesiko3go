@@ -125,6 +125,21 @@ type guiSession struct {
 	async  map[uint64]*guiAsyncRun
 	window guilib.WindowController
 
+	// noInstructionLimit はエディタ実行だけ true にする。停止ボタンで人が
+	// 止める代わりに、命令数の上限を外す (#590)。同梱アプリ・単独ウィンドウの
+	// セッションは従来どおり上限あり。
+	noInstructionLimit bool
+
+	// pendingStops は、まだVMが作られていない実行への停止要求 (#590)。
+	// stopRun が予約だけ済んだ実行に対して記録し、runCompiledNow が
+	// VMを作った直後に反映する。
+	pendingStops map[uint64]bool
+
+	// userStops は、停止ボタンで止められた実行の記録 (#590)。新しい実行に
+	// 置き換わって止まった実行 (stopActiveMachine) と区別し、結果を
+	// エラーではなく Stopped として返すために使う。
+	userStops map[uint64]bool
+
 	// dialogEpoch は「新しい実行の開始」「ウィンドウ終了・リロード」で
 	// 待機中のダイアログを打ち切るたびに進む世代番号。
 	//
@@ -539,7 +554,17 @@ func (s *guiSession) runCompiled(prog *ir.Program, args []string, packed *bundle
 func (s *guiSession) runCompiledNow(prog *ir.Program, registry *stdlib.Registry, host *guiHost, screen *guilib.Screen, result RunResult) RunResult {
 	opts := vm.DefaultOptions()
 	opts.RealSleep = true
+	if s.noInstructionLimit {
+		opts.MaxInstructions = 0
+	}
 	machine := vm.New(prog, registry, host, opts)
+	// VMができる前に来ていた停止要求を反映する (#590)
+	s.mu.Lock()
+	if s.pendingStops[result.RunID] {
+		delete(s.pendingStops, result.RunID)
+		machine.RequestStop()
+	}
+	s.mu.Unlock()
 	workDir, _ := os.Getwd()
 	exec := &guiExecution{id: result.RunID, screen: screen, host: host, machine: machine, workDir: workDir}
 	s.mu.Lock()
@@ -560,10 +585,86 @@ func (s *guiSession) runCompiledNow(prog *ir.Program, registry *stdlib.Registry,
 	result.OK = err == nil
 	result.Output = host.drainOutput()
 	result.Operations = screen.DrainOperations()
-	if err != nil {
+	if errors.Is(err, vm.ErrStopped) || s.takeUserStop(result.RunID) {
+		// 停止ボタンで止めたのはエラーではない (#590)。ダイアログ待ちを
+		// 打ち切って止めた場合は ErrStopped ではなくダイアログ側のエラーで
+		// 戻るので、停止ボタンで止めた記録でも判定する。新しい実行への
+		// 置き換えで止まった場合は記録がないので、従来どおりエラーになる。
+		result.Stopped = true
+	} else if err != nil {
 		result.Error = err.Error()
 	}
 	return result
+}
+
+// markUserStop は停止ボタンによる停止を記録する。
+func (s *guiSession) markUserStop(runID uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.userStops == nil {
+		s.userStops = map[uint64]bool{}
+	}
+	s.userStops[runID] = true
+}
+
+// takeUserStop は記録を取り出して消す。
+func (s *guiSession) takeUserStop(runID uint64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.userStops[runID] {
+		delete(s.userStops, runID)
+		return true
+	}
+	return false
+}
+
+// stopActiveMachine は、いま保持している実行へ停止を要求する。
+// 新しい実行が古い実行を置き換えるときに呼ぶ。命令数の上限を外した
+// エディタ実行では、ポンプやイベントで暴走しているコールバックが
+// execMu を握ったまま戻らず、新しい実行が永久に始まらなくなるため、
+// ダイアログの打ち切り (cancelPendingDialogs) と対で止める (#590)。
+func (s *guiSession) stopActiveMachine() {
+	s.mu.Lock()
+	exec := s.active
+	s.mu.Unlock()
+	if exec != nil && exec.machine != nil {
+		exec.machine.RequestStop()
+	}
+}
+
+// stopRun は実行中のプログラムへ停止を要求する（#590）。
+// 対象の実行がまだVMを持っていない（コンパイル中・execMu 待ち）場合は、
+// 要求を pendingStops に記録して VM が作られた直後に反映し、あわせて
+// 待ちの原因になっている現在の実行も止める。
+func (s *guiSession) stopRun(runID uint64) bool {
+	s.mu.Lock()
+	exec := s.active
+	_, pending := s.async[runID]
+	s.mu.Unlock()
+	if exec != nil && exec.id == runID && exec.machine != nil {
+		s.markUserStop(runID)
+		exec.machine.RequestStop()
+		// ダイアログの応答待ちで止まっている実行は、ダイアログを打ち切らないと
+		// VM のブロック入口へ戻れない。打ち切れば実行がほどけて、入口で
+		// 停止要求を受け取る。
+		s.cancelPendingDialogs()
+		return true
+	}
+	if pending {
+		s.markUserStop(runID)
+		s.mu.Lock()
+		if s.pendingStops == nil {
+			s.pendingStops = map[uint64]bool{}
+		}
+		s.pendingStops[runID] = true
+		s.mu.Unlock()
+		if exec != nil && exec.machine != nil {
+			exec.machine.RequestStop()
+		}
+		s.cancelPendingDialogs()
+		return true
+	}
+	return false
 }
 
 // close はセッションの終了（ウィンドウを閉じるなど）時に、保持している
@@ -611,6 +712,7 @@ func (s *guiSession) startWithWindowSource(code, filename, sourcePath string, wi
 	// 打ち切らないと、古い実行が execMu を握ったまま応答を待ち続け、
 	// この実行の goroutine がロックを取れずにデッドロックする。
 	s.cancelPendingDialogs()
+	s.stopActiveMachine()
 	id, state := s.reserveRun(true)
 	go func() {
 		s.execMu.Lock()
@@ -643,6 +745,7 @@ func (s *guiSession) startWithWindowSource(code, filename, sourcePath string, wi
 func (s *guiSession) startCompiled(prog *ir.Program, args []string, packed *bundle.Bundle) uint64 {
 	// startWithWindow と同じ理由で、ロックを取る前に待機中のダイアログを打ち切る。
 	s.cancelPendingDialogs()
+	s.stopActiveMachine()
 	id, state := s.reserveRun(true)
 	go func() {
 		s.execMu.Lock()
@@ -833,7 +936,9 @@ func (s *guiSession) startEvent(runID uint64, handle int, event string, payload 
 		wg.Wait()
 
 		result := RunResult{OK: err == nil, RunID: runID}
-		if err != nil {
+		if errors.Is(err, vm.ErrStopped) || s.takeUserStop(runID) {
+			result.Stopped = true
+		} else if err != nil {
 			result.Error = err.Error()
 		}
 		state.finish(result)
@@ -888,7 +993,9 @@ func (s *guiSession) startPump(runID uint64) EventStart {
 		wg.Wait()
 
 		result := RunResult{OK: err == nil, RunID: runID}
-		if err != nil {
+		if errors.Is(err, vm.ErrStopped) || s.takeUserStop(runID) {
+			result.Stopped = true
+		} else if err != nil {
 			result.Error = err.Error()
 		}
 		state.finish(result)

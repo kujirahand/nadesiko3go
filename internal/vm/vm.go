@@ -2,10 +2,12 @@
 package vm
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kujirahand/nadesiko3go/internal/errs"
@@ -128,6 +130,10 @@ type VM struct {
 	runeCache [runeCacheSize]runeCacheEntry
 
 	// closeOnce と closeErr は Close（退役）の冪等化に使う。
+	// stopRequested は別goroutineからの停止要求 (#590)。GUIの停止ボタンが立てる。
+	// 基本ブロックの入口で確認し、立っていれば stopPanic で実行を抜ける。
+	stopRequested atomic.Bool
+
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -337,6 +343,22 @@ type nakoPanic struct{ err *errs.NakoError }
 // 正常終了として扱われる。終了コードの正本は Host が持つ。
 type exitPanic struct{ code int }
 
+// stopPanic は外部からの停止要求 (RequestStop) で実行を抜けるための panic (#590)。
+// exitPanic と同じく nakoPanic ではないので『エラー監視』では捕まえられず、
+// 実行の最上位（Run / CallFunc / InvokeCommand）でだけ ErrStopped になる。
+type stopPanic struct{}
+
+// ErrStopped は停止要求によって実行が終わったことを示す。
+var ErrStopped = errors.New("実行を停止しました")
+
+// RequestStop は実行中のプログラムへ停止を要求する。別goroutineから呼んでよい。
+// 要求はこのVMの寿命の間有効で、Run を呼んでも消えない。新しい実行には
+// 新しいVMを使うこと（VMは1回の Run にだけ使う、という docs/vm.md の前提どおり）。
+func (m *VM) RequestStop() { m.stopRequested.Store(true) }
+
+// StopRequested は停止要求が立っているかを返す。
+func (m *VM) StopRequested() bool { return m.stopRequested.Load() }
+
 // enter は実行の入口を1つ数え、数え戻す関数を返す。
 // CallFunc が「実行中の命令からの呼び出し」か「実行の外からの直接呼び出し」かを
 // 区別するために使う。
@@ -387,6 +409,10 @@ func (m *VM) Run() (err error) {
 			m.RestoreCallState(state)
 			if _, ok := r.(exitPanic); ok {
 				err = nil // 『終了』で止めたので、エラーではない
+				return
+			}
+			if _, ok := r.(stopPanic); ok {
+				err = ErrStopped
 				return
 			}
 			np, ok := r.(nakoPanic)
