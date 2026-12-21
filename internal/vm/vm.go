@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -136,6 +137,19 @@ type VM struct {
 
 	closeOnce sync.Once
 	closeErr  error
+
+	// logState は『表示ログ』への追記を貯めるバッファ。参照の直前にセルへ書き戻す。
+	// 子VM（動的実行）と共有する。nil なら printLogState が作る。
+	logState *printLogState
+	// logCell は『表示ログ』のセルのキャッシュ。nil は未解決。
+	logCell *value.Cell
+}
+
+// printLogState は『表示ログ』への追記を貯めるバッファ。子VM（動的実行）と
+// 共有するためポインタで持つ。
+type printLogState struct {
+	buf   strings.Builder
+	dirty bool // buf の内容がまだセルへ書き戻されていない
 }
 
 // NativeFunc is a function body the gogen backend compiled to Go, standing in
@@ -273,6 +287,7 @@ func New(prog *ir.Program, registry *stdlib.Registry, h Host, options Options) *
 		globals:        globals,
 		globalIndex:    index,
 		funcValues:     map[int]*value.Func{},
+		logState:       &printLogState{},
 		commandState:   map[string]value.Value{},
 		loop:           loop,
 		callbacks:      map[host.CallbackID]queuedCallback{},
@@ -311,11 +326,11 @@ func (m *VM) Vars(prefix string, names []string) map[string]value.Value {
 	out := make(map[string]value.Value, len(names))
 	for _, name := range names {
 		if i, ok := m.globalIndex[prefix+name]; ok {
-			out[name] = m.globals[i].Get()
+			out[name] = m.getGlobal(m.globals[i])
 			continue
 		}
 		if i, ok := m.globalIndex[name]; ok {
-			out[name] = m.globals[i].Get()
+			out[name] = m.getGlobal(m.globals[i])
 			continue
 		}
 		if id, ok := ir.SpecialByName(name); ok {
@@ -392,6 +407,8 @@ func (m *VM) popInstructionBudget(saved instructionBudget) {
 // Run executes the program's entry function.
 func (m *VM) Run() (err error) {
 	defer m.enter()()
+	// 表示ログのバッファを、ホストが読む前にセルへ書き戻す
+	defer m.flushPrintLog()
 	// メインには新しい予算を与える（復元はしない。Run後に executed を読める）
 	m.executed = 0
 	m.extendedMaxInstructions = 0

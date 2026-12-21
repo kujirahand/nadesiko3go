@@ -18,13 +18,67 @@ const logVarName = "表示ログ"
 // 集めるために、参照していないプログラムにも用意する。
 func (m *VM) ensureLogCell() *value.Cell {
 	if i, ok := m.globalIndex[logVarName]; ok {
+		m.logCell = m.globals[i]
 		return m.globals[i]
 	}
 	cell := value.NewCell(true)
 	cell.Value = value.String("")
 	m.globals = append(m.globals, cell)
 	m.globalIndex[logVarName] = len(m.globals) - 1
+	m.logCell = cell
 	return cell
+}
+
+// printLogState は表示ログのバッファを返す。無ければその場で作る。
+func (m *VM) printLogState() *printLogState {
+	if m.logState == nil {
+		m.logState = &printLogState{}
+	}
+	return m.logState
+}
+
+// resolveLogCell は『表示ログ』のセルを返す。無ければ nil。
+// 見つけたセルは m.logCell にキャッシュする。VM作り直しなどで
+// globalIndex のセルと食い違っていたら解決し直す。
+func (m *VM) resolveLogCell() *value.Cell {
+	i, ok := m.globalIndex[logVarName]
+	if !ok {
+		return nil
+	}
+	m.logCell = m.globals[i]
+	return m.logCell
+}
+
+// flushPrintLog はバッファに貯めた表示ログをセルへ書き戻す。
+func (m *VM) flushPrintLog() {
+	if m.logCell == nil || m.logState == nil || !m.logState.dirty {
+		return
+	}
+	v := value.String(m.logState.buf.String())
+	if !m.logCell.Set(v) {
+		// storeGlobalByName と同じ、システム命令による内部更新
+		m.logCell.Value = v
+	}
+	m.logState.buf.Reset()
+	m.logState.dirty = false
+}
+
+// syncPrintLog はセル側の変更（代入・クリア）にバッファを追随させる。
+// セルへ書き込まれた後はセルの内容が正で、バッファは空に戻す。
+func (m *VM) syncPrintLog() {
+	if m.logState == nil {
+		return
+	}
+	m.logState.buf.Reset()
+	m.logState.dirty = false
+}
+
+// getGlobal は大域セルを読む。『表示ログ』なら先にバッファを書き戻す。
+func (m *VM) getGlobal(cell *value.Cell) value.Value {
+	if cell == m.logCell {
+		m.flushPrintLog()
+	}
+	return cell.Get()
 }
 
 // RunDynamic はコードを実行し、実行中の表示ログを返す。keepEnv が偽なら
@@ -65,6 +119,9 @@ func (m *VM) RunDynamic(code string, keepEnv bool) (string, error) {
 	child.commandState = m.commandState
 	child.evalDepth = m.evalDepth + 1
 	child.dynGlobals = m.dynGlobals
+	// 表示ログのバッファは親子で共有する
+	child.logState = m.printLogState()
+	child.logCell = logCell
 
 	// 大域変数の共有
 	snapshot := map[*value.Cell]value.Value{}
@@ -137,6 +194,7 @@ func (m *VM) RunDynamic(code string, keepEnv bool) (string, error) {
 // Run は共有しているイベントループを閉じてしまうので使わない。
 func (m *VM) runDynamicMain() (err error) {
 	defer m.enter()()
+	defer m.flushPrintLog()
 	state := m.CallState()
 	defer func() {
 		if r := recover(); r != nil {
