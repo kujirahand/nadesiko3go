@@ -16,6 +16,24 @@ just publish                # ドラフト作成 → 成果物アップロード
 
 ---
 
+## 0'. GitHub Actions でビルド・公開する（Issue #152）
+
+`.github/workflows/release.yml` を使うと、全OS分の成果物（CLI 5件・GUI 4件）を
+Actions のランナーでビルドし、そのまま GitHub Releases へ届けられます。
+手元のマシンを巡回する従来の手順（0章以降）の代わりに使えます。
+
+1. 先に `just version-update X.Y.Z` のPRをマージし、master の版番号を上げておく
+2. Actions タブ → Release → Run workflow で、version（版番号）と mode を指定して実行する
+   - `build-only`: ビルドと成果物9件の検証だけ（リリースは作らない。動作確認用）
+   - `draft`: ドラフトのリリースを作成して成果物をアップロードする
+   - `publish`: ドラフト作成→アップロード→正式公開（Latest）まで行う
+3. 公開後の Homebrew Tap 更新は、Tap が別リポジトリで Actions のトークンでは
+   プッシュできないため、手元で `just homebrew-update "-push"` を実行する
+   （SHA-256 は GitHub Releases の成果物から算出される）
+
+成果物の検証は release ジョブが一括で行い、9件そろわなければ何も
+アップロードせずに失敗します。
+
 ## 0. 配信コマンド（手元で実行する）
 
 ### 0-1. `just publish`（手元から一括で配信する）
