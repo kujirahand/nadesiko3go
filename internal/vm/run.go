@@ -957,6 +957,12 @@ func (m *VM) ReadLine() (string, error) { return m.host.ReadLine() }
 
 // ShowDialog forwards an optional HTML dialog request to GUI hosts. Keeping
 // this outside Host lets CUI and test hosts remain small and compatible.
+//
+// ダイアログの応答を待っている間、プログラムは止まっているがホストの
+// 時計は進む。その差をイベントループへ伝えてタイマーを止めておかないと、
+// ダイアログを閉じた直後に、待ち時間の分だけタイマーがまとめて発火する
+// (#592)。経過時間はホストの時計で測る。固定時刻のホストでは時計が
+// 進まないので、仮想時計もそのままになる。
 func (m *VM) ShowDialog(kind, message string) (string, bool, bool, error) {
 	h, ok := m.host.(interface {
 		ShowDialog(kind, message string) (string, bool, bool, error)
@@ -964,7 +970,14 @@ func (m *VM) ShowDialog(kind, message string) (string, bool, bool, error) {
 	if !ok {
 		return "", false, false, nil
 	}
-	return h.ShowDialog(kind, message)
+	before := m.host.Now()
+	answer, accepted, supported, err := h.ShowDialog(kind, message)
+	if supported {
+		if after := m.host.Now(); after.After(before) {
+			m.loop.Pause(after.Sub(before))
+		}
+	}
+	return answer, accepted, supported, err
 }
 
 // instructionLimitMessage は命令数上限のエラーの文言 (#449)。

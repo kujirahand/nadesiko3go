@@ -119,8 +119,12 @@ func (m *VM) runPendingCallbacks() error {
 // コールバックを実行する。GUIセッションが本体終了後もタイマーを
 // 発火させ続けるために定期的に呼ぶ (#528)。CUI実行では使わない
 // (『秒待つ』がループを回すため)。
+//
+// 現在時刻はホストの時計で測る。GUI/CUIホストでは実時刻と一致するが、
+// 固定時刻のホストでは実時刻を持ち込むと、登録時刻のはるか未来まで
+// 一気に進んでタイマーがまとめて発火してしまう (#592)。
 func (m *VM) RunDueTimers() error {
-	return m.loop.RunUntil(time.Now(), m.dispatch)
+	return m.loop.RunUntil(m.host.Now(), m.dispatch)
 }
 
 // dispatch runs one scheduled callback. An error inside a callback stops the
