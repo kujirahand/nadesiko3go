@@ -25,16 +25,68 @@ import (
 var pluginConstructors = map[string]struct {
 	plugin func() stdlib.Plugin
 	rtCall string
+	// importPath / importAlias は、生成コードが pkg/runtime のほかに
+	// import するパッケージ。通常のプラグインは空文字。
+	importPath  string
+	importAlias string
 }{
-	"nodelib":   {func() stdlib.Plugin { return nodelib.New() }, "rt.NodeLib()"},
-	"csvlib":    {func() stdlib.Plugin { return csvlib.New() }, "rt.CSVLib()"},
-	"mathlib":   {func() stdlib.Plugin { return mathlib.New() }, "rt.MathLib()"},
-	"sqlitelib": {func() stdlib.Plugin { return sqlitelib.New() }, "rt.SQLiteLib()"},
-	"officelib": {func() stdlib.Plugin { return officelib.New() }, "rt.OfficeLib()"},
-	"pdflib":    {func() stdlib.Plugin { return pdflib.New() }, "rt.PDFLib()"},
-	"imagelib":  {func() stdlib.Plugin { return imagelib.New() }, "rt.ImageLib()"},
-	"tomllib":   {func() stdlib.Plugin { return tomllib.New() }, "rt.TOMLLib()"},
-	"inilib":    {func() stdlib.Plugin { return inilib.New() }, "rt.INILib()"},
+	"nodelib":   {func() stdlib.Plugin { return nodelib.New() }, "rt.NodeLib()", "", ""},
+	"csvlib":    {func() stdlib.Plugin { return csvlib.New() }, "rt.CSVLib()", "", ""},
+	"mathlib":   {func() stdlib.Plugin { return mathlib.New() }, "rt.MathLib()", "", ""},
+	"sqlitelib": {func() stdlib.Plugin { return sqlitelib.New() }, "rt.SQLiteLib()", "", ""},
+	"officelib": {func() stdlib.Plugin { return officelib.New() }, "rt.OfficeLib()", "", ""},
+	"pdflib":    {func() stdlib.Plugin { return pdflib.New() }, "rt.PDFLib()", "", ""},
+	"imagelib":  {func() stdlib.Plugin { return imagelib.New() }, "rt.ImageLib()", "", ""},
+	"tomllib":   {func() stdlib.Plugin { return tomllib.New() }, "rt.TOMLLib()", "", ""},
+	"inilib":    {func() stdlib.Plugin { return inilib.New() }, "rt.INILib()", "", ""},
+}
+
+// ExternalPlugin は、ホスト側バイナリだけがリンクするプラグインを
+// Generate / BuildRegistry へ登録するための情報。
+type ExternalPlugin struct {
+	Plugin      func() stdlib.Plugin // コンパイル側レジストリ用
+	Call        string               // 生成コード側のコンストラクタ呼び出し (例 "rtgui.GUILib()")
+	ImportPath  string               // 生成コードが import するパス
+	ImportAlias string               // 生成コード側の import エイリアス
+}
+
+// RegisterExternalPlugin は外部プラグインを登録する。同名が既にある場合や
+// 必須項目が欠ける場合はエラーを返す。gogen 自身は cgo 依存プラグイン
+// (guilib) を import しないための仕組みで、gonako-gui のようなホストが
+// 自分が既にリンクしているプラグインだけを有効化する。
+func RegisterExternalPlugin(name string, p ExternalPlugin) error {
+	if name == "" || p.Plugin == nil || p.Call == "" || p.ImportPath == "" || p.ImportAlias == "" {
+		return fmt.Errorf("外部プラグイン %q の登録情報が足りません", name)
+	}
+	if _, ok := pluginConstructors[name]; ok {
+		return fmt.Errorf("プラグイン %q は既に登録されています", name)
+	}
+	pluginConstructors[name] = struct {
+		plugin      func() stdlib.Plugin
+		rtCall      string
+		importPath  string
+		importAlias string
+	}{p.Plugin, p.Call, p.ImportPath, p.ImportAlias}
+	return nil
+}
+
+// pluginImportsFor は選択されたプラグイン名から、生成コードへ追加する
+// import の一覧 ({alias, path}) を重複なく返す。
+func pluginImportsFor(names []string) ([][2]string, error) {
+	var imports [][2]string
+	seen := map[string]bool{}
+	for _, name := range names {
+		c, ok := pluginConstructors[name]
+		if !ok {
+			return nil, fmt.Errorf("知らないプラグインです: %s（使えるのは %v）", name, PluginNames())
+		}
+		if c.importPath == "" || seen[c.importPath] {
+			continue
+		}
+		seen[c.importPath] = true
+		imports = append(imports, [2]string{c.importAlias, c.importPath})
+	}
+	return imports, nil
 }
 
 // PluginNames lists the plugins BuildRegistry and Generate know, sorted.

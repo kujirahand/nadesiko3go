@@ -225,10 +225,15 @@ GitHubの最新masterを自動でダウンロードして展開します**
 （`cmd/gonako-gui/gobuild.go`）。2回目以降はダウンロード済みのものを使います。
 
 このメニューが使う命令の組み合わせ（プラグイン）は `gonako gengo` CLIと
-同じ既定値ですが、**`guilib`（`ウィンドウ作成`）は含めません**。gogenの
-プラグイン表に `guilib` を足すと、CLI版の `gonako` までcgo/WebView2に
-依存してしまうため（→ `internal/gogen/plugins.go`）。`ウィンドウ作成`を
-使うプログラムは、エディタの「実行」かVM実行（`gonako run`）を使ってください。
+同じ既定値です。`guilib`（`ウィンドウ作成`）を含めないのは、あくまで
+CLI（gogen）の既定の話です。gogenのプラグイン表に `guilib` を足すと、
+CLI版の `gonako` までcgo/WebView2に依存してしまうため（→
+`internal/gogen/plugins.go`）。エディタのGUIビルドでは、ダイアログの
+「GUIアプリを作る」にチェックを入れると、gonako-guiが
+`gogen.RegisterExternalPlugin` で登録した外部プラグインとして `guilib`
+が有効になり、`ウィンドウ作成` を使えます（生成コードは `pkg/runtimegui`
+を import します）。この場合はCコンパイラも必要で、足りない道具は
+ビルド前に表示されます（→ `docs/gobuild-native.md`）。
 
 ---
 

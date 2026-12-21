@@ -85,6 +85,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const dialogMessage = document.getElementById('dialog-message');
   const dialogInputWrapper = document.getElementById('dialog-input-wrapper');
   const dialogInput = document.getElementById('dialog-input');
+  const dialogGobuildWrapper = document.getElementById('dialog-gobuild-wrapper');
+  const dialogGobuildGui = document.getElementById('dialog-gobuild-gui');
+  const dialogGobuildHelpBtn = document.getElementById('dialog-gobuild-help-btn');
+  const dialogGobuildHelp = document.getElementById('dialog-gobuild-help');
+  const dialogGobuildHelpText = document.getElementById('dialog-gobuild-help-text');
   const dialogBtnCancel = document.getElementById('dialog-btn-cancel');
   const dialogBtnDiscard = document.getElementById('dialog-btn-discard');
   const dialogBtnOk = document.getElementById('dialog-btn-ok');
@@ -352,6 +357,7 @@ document.addEventListener('DOMContentLoaded', () => {
       dialogTitle.textContent = '保存確認';
       dialogMessage.textContent = `「${filename}」は変更されています。\n変更を保存しますか？`;
       dialogInputWrapper.style.display = 'none';
+      dialogGobuildWrapper.style.display = 'none';
 
       dialogBtnCancel.style.display = 'inline-flex';
       dialogBtnCancel.textContent = 'キャンセル';
@@ -396,6 +402,7 @@ document.addEventListener('DOMContentLoaded', () => {
       dialogTitle.textContent = title;
       dialogMessage.textContent = message;
       dialogInputWrapper.style.display = 'block';
+      dialogGobuildWrapper.style.display = 'none';
       dialogInput.value = defaultValue;
 
       dialogBtnCancel.style.display = 'inline-flex';
@@ -441,11 +448,96 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // 「Go言語でビルド」ダイアログのヘルプ本文。取得は1回だけ行いキャッシュする。
+  let goBuildHelpCache = null;
+  async function fetchGoBuildHelp() {
+    if (goBuildHelpCache !== null) return goBuildHelpCache;
+    let text = 'ヘルプは docs/gobuild-native.md をご覧ください。';
+    if (typeof window.getGoBuildNativeHelp === 'function') {
+      try {
+        const res = await window.getGoBuildNativeHelp();
+        if (typeof res === 'string' && res) text = res;
+      } catch (err) {
+        console.error('ヘルプの取得に失敗:', err);
+      }
+    }
+    goBuildHelpCache = text;
+    return text;
+  }
+
+  // 出力先の入力欄とGUIチェックを持つダイアログ。{outPath, gui} かキャンセルで null を返す。
+  function showGoBuildDialog(title, message, defaultOut) {
+    return new Promise((resolve) => {
+      dialogTitle.textContent = title;
+      dialogMessage.textContent = message;
+      dialogInputWrapper.style.display = 'block';
+      dialogInput.value = defaultOut;
+      dialogGobuildWrapper.style.display = 'block';
+      dialogGobuildGui.checked = false;
+      dialogGobuildHelp.style.display = 'none';
+      dialogGobuildHelpText.textContent = '';
+
+      dialogBtnCancel.style.display = 'inline-flex';
+      dialogBtnCancel.textContent = 'キャンセル';
+      dialogBtnDiscard.style.display = 'none';
+      dialogBtnOk.style.display = 'inline-flex';
+      dialogBtnOk.textContent = 'コンパイル';
+
+      dialogOverlay.style.display = 'flex';
+      dialogInput.focus();
+      dialogInput.select();
+
+      function cleanup() {
+        dialogOverlay.style.display = 'none';
+        dialogGobuildWrapper.style.display = 'none';
+        dialogBtnCancel.removeEventListener('click', onCancel);
+        dialogBtnOk.removeEventListener('click', onOk);
+        dialogInput.removeEventListener('keydown', onKeyDown);
+        dialogGobuildHelpBtn.removeEventListener('click', onHelp);
+      }
+
+      function onCancel() {
+        cleanup();
+        resolve(null);
+      }
+      function onOk() {
+        const val = dialogInput.value.trim();
+        const gui = dialogGobuildGui.checked;
+        cleanup();
+        resolve(val ? { outPath: val, gui } : null);
+      }
+      async function onHelp() {
+        if (dialogGobuildHelp.style.display !== 'none') {
+          dialogGobuildHelp.style.display = 'none';
+          return;
+        }
+        dialogGobuildHelpText.textContent = await fetchGoBuildHelp();
+        dialogGobuildHelp.style.display = 'block';
+      }
+      function onKeyDown(e) {
+        if (isDialogIMEKeyEvent(e)) return;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          onOk();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          onCancel();
+        }
+      }
+
+      dialogBtnCancel.addEventListener('click', onCancel);
+      dialogBtnOk.addEventListener('click', onOk);
+      dialogInput.addEventListener('keydown', onKeyDown);
+      dialogGobuildHelpBtn.addEventListener('click', onHelp);
+    });
+  }
+
   function showConfirmDialog(title, message, okLabel = '作成') {
     return new Promise((resolve) => {
       dialogTitle.textContent = title;
       dialogMessage.textContent = message;
       dialogInputWrapper.style.display = 'none';
+      dialogGobuildWrapper.style.display = 'none';
 
       dialogBtnCancel.style.display = 'inline-flex';
       dialogBtnCancel.textContent = 'キャンセル';
@@ -479,6 +571,7 @@ document.addEventListener('DOMContentLoaded', () => {
       dialogTitle.textContent = title;
       dialogMessage.textContent = message;
       dialogInputWrapper.style.display = 'none';
+      dialogGobuildWrapper.style.display = 'none';
 
       dialogBtnCancel.style.display = 'none';
       dialogBtnDiscard.style.display = 'none';
@@ -1224,28 +1317,36 @@ document.addEventListener('DOMContentLoaded', () => {
     const sep = isWindows ? '\\' : '/';
     const defaultOut = `${folder}${sep}${pathBaseName(currentFilePath).replace(/\.(nako3|nako)$/i, '')}${isWindows ? '.exe' : ''}`;
 
-    const outPath = await showPromptDialog('Go言語でビルド',
+    const choice = await showGoBuildDialog('Go言語でビルド',
       `『${currentFileDisplayName}』をGo言語のソースに変換し、go buildでネイティブ実行ファイルにします。\n` +
       'ソースコードが見つからない場合は、実行ファイルと同じフォルダにGitHubから自動でダウンロードします（少し時間がかかります）。\n\n出力先のパス:',
       defaultOut);
-    if (!outPath) return;
+    if (!choice) return;
+    const { outPath, gui } = choice;
 
     setStatus('Go言語でビルド中...（初回はソースのダウンロードも行います）');
     menuItemGoBuild.disabled = true;
     try {
-      const res = await window.buildWithGo(currentFilePath, outPath);
+      const res = await window.buildWithGo(currentFilePath, outPath, gui);
       const data = typeof res === 'string' ? JSON.parse(res) : res;
       if (data.ok) {
         setStatus(`ビルド完了: ${data.path}`);
         await showAlertDialog('ビルドしました',
           `${data.path}\nサイズ: ${formatBytes(data.size)}` +
+          (gui ? '\n\nGUIアプリとしてビルドしました' : '') +
           (data.downloaded ? '\n\n(初回のため、なでしこ3 Go版のソースをダウンロードしました)' : ''));
         if (typeof window.revealInFinder === 'function') {
           window.revealInFinder(data.path);
         }
       } else {
         setStatus(`ビルドエラー: ${data.error}`);
-        await showAlertDialog('ビルドエラー', data.error || 'ビルドに失敗しました。');
+        if (Array.isArray(data.missing) && data.missing.length > 0) {
+          await showAlertDialog('必要な道具が足りません',
+            '次の道具が見つかりませんでした:\n・' + data.missing.join('\n・'));
+          await showAlertDialog('Go言語でビルドのヘルプ', await fetchGoBuildHelp());
+        } else {
+          await showAlertDialog('ビルドエラー', data.error || 'ビルドに失敗しました。');
+        }
       }
     } catch (err) {
       console.error('ビルドエラー:', err);

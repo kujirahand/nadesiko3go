@@ -81,7 +81,7 @@ func TestBuildWithGoResolvesRelativeIncludeFromSourcePath(t *testing.T) {
 	chdirOutside(t, outside)
 
 	out := filepath.Join(base, "built-app")
-	res := buildWithGo(filepath.Join(project, "main.nako3"), out)
+	res := buildWithGo(filepath.Join(project, "main.nako3"), out, false)
 	if called {
 		t.Fatal("既存のチェックアウトがあるのにダウンロード関数が呼ばれた")
 	}
@@ -161,7 +161,7 @@ func TestBuildPathsMissingIncludeKeepsDisplayName(t *testing.T) {
 	want := "[字句解析エラー]main.nako3(1行目): ファイル『./missing.nako3』が見つかりません。"
 	mainPath := filepath.Join(project, "main.nako3")
 
-	goRes := buildWithGo(mainPath, filepath.Join(base, "built-app"))
+	goRes := buildWithGo(mainPath, filepath.Join(base, "built-app"), false)
 	if goRes.OK {
 		t.Fatal("Goビルドが成功してしまった")
 	}
