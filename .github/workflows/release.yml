@@ -1,0 +1,214 @@
+name: Release
+
+# リリース用バイナリ（CLI版・GUI版）を全OS分まとめて自動生成する (Issue #152)。
+# 手元のマシンでOSごとにビルドして回収する従来の手順 (docs/release-homebrew.md) の
+# 代わりに、Actions のランナーでビルドして GitHub Releases へ届ける。
+#
+# 使い方:
+#   1. 先に `just version-update X.Y.Z` のPRをマージし、master の版番号を上げておく
+#   2. Actions タブ → Release → Run workflow で version と mode を指定して実行する
+#      - build-only: ビルドと成果物の検証だけ (リリースは作らない。動作確認用)
+#      - draft:      ドラフトのリリースを作成して成果物をアップロードする
+#      - publish:    ドラフト作成→アップロード→正式公開 (Latest) まで行う
+#   3. Homebrew Tap の更新は、公開後に手元で `just homebrew-update "-push"` を実行する
+#      (Tap は別リポジトリのため、Actions のトークンではプッシュできない)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "リリースするバージョン番号 (例: 3.8.14)。internal/version/version.go と一致していること"
+        required: true
+        type: string
+      mode:
+        description: "どこまで進めるか"
+        required: true
+        type: choice
+        options:
+          - build-only
+          - draft
+          - publish
+        default: draft
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux:
+    name: build (linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Check version
+        run: |
+          v="$(go run ./scripts/print-version.go)"
+          if [ "$v" != "${{ inputs.version }}" ]; then
+            echo "バージョンが一致しません: version.go=$v / 指定=${{ inputs.version }}" >&2
+            echo "先に just version-update ${{ inputs.version }} のPRをマージしてください" >&2
+            exit 1
+          fi
+
+      - name: Install GTK and WebKitGTK
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcc g++ pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - name: Build release archives (CLI amd64/arm64, GUI amd64)
+        run: go run ./scripts/build-release.go -version "${{ inputs.version }}" -platforms "linux/amd64 linux/arm64"
+
+      - name: Upload archives
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: |
+            release/gonako-${{ inputs.version }}-linux-amd64.zip
+            release/gonako-${{ inputs.version }}-linux-arm64.zip
+            release/gonako-gui-${{ inputs.version }}-linux-amd64.zip
+          if-no-files-found: error
+
+  build-windows:
+    name: build (windows)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Check version
+        run: |
+          v="$(go run ./scripts/print-version.go)"
+          if [ "$v" != "${{ inputs.version }}" ]; then
+            echo "バージョンが一致しません: version.go=$v / 指定=${{ inputs.version }}" >&2
+            echo "先に just version-update ${{ inputs.version }} のPRをマージしてください" >&2
+            exit 1
+          fi
+
+      - name: Install MinGW
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
+
+      - name: Build release archives (CLI, GUI)
+        run: go run ./scripts/build-release.go -version "${{ inputs.version }}" -platforms "windows/amd64"
+
+      - name: Upload archives
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            release/gonako-${{ inputs.version }}-windows-amd64.zip
+            release/gonako-gui-${{ inputs.version }}-windows-amd64.zip
+          if-no-files-found: error
+
+  build-darwin:
+    name: build (darwin)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      CGO_LDFLAGS: -Wl,-no_warn_duplicate_libraries
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Check version
+        run: |
+          v="$(go run ./scripts/print-version.go)"
+          if [ "$v" != "${{ inputs.version }}" ]; then
+            echo "バージョンが一致しません: version.go=$v / 指定=${{ inputs.version }}" >&2
+            echo "先に just version-update ${{ inputs.version }} のPRをマージしてください" >&2
+            exit 1
+          fi
+
+      - name: Build release archives (CLI arm64/amd64, GUI arm64/amd64)
+        run: go run ./scripts/build-release.go -version "${{ inputs.version }}" -platforms "darwin/arm64 darwin/amd64"
+
+      - name: Upload archives
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-darwin
+          path: |
+            release/gonako-${{ inputs.version }}-darwin-arm64.zip
+            release/gonako-${{ inputs.version }}-darwin-amd64.zip
+            release/gonako-gui-${{ inputs.version }}-darwin-arm64.app.zip
+            release/gonako-gui-${{ inputs.version }}-darwin-amd64.app.zip
+          if-no-files-found: error
+
+  release:
+    name: release
+    needs: [build-linux, build-windows, build-darwin]
+    if: inputs.mode != 'build-only'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Download all archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+
+      # 成果物が9件そろっているかを公開前に必ず検証する。
+      # 一部だけ公開すると、公開済みリリースに欠落が残るため (v3.8.14 の手元公開で
+      # 実際に起きた)、不足があれば何もアップロードせずに失敗させる。
+      - name: Verify archives (9 files)
+        run: |
+          missing=""
+          for f in \
+            "gonako-${VERSION}-darwin-arm64.zip" \
+            "gonako-${VERSION}-darwin-amd64.zip" \
+            "gonako-${VERSION}-linux-arm64.zip" \
+            "gonako-${VERSION}-linux-amd64.zip" \
+            "gonako-${VERSION}-windows-amd64.zip" \
+            "gonako-gui-${VERSION}-darwin-arm64.app.zip" \
+            "gonako-gui-${VERSION}-darwin-amd64.app.zip" \
+            "gonako-gui-${VERSION}-windows-amd64.zip" \
+            "gonako-gui-${VERSION}-linux-amd64.zip"; do
+            [ -f "release/$f" ] || missing="$missing $f"
+          done
+          if [ -n "$missing" ]; then
+            echo "エラー: 成果物が不足しています:" >&2
+            for f in $missing; do echo "  - $f" >&2; done
+            exit 1
+          fi
+          ls -la release/
+
+      - name: Create draft release
+        run: |
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "エラー: リリース $VERSION は既に存在します。中止します" >&2
+            exit 1
+          fi
+          gh release create "$VERSION" --draft --title "v${VERSION}" --notes "Release ${VERSION}"
+
+      - name: Upload archives
+        run: gh release upload "$VERSION" release/*.zip
+
+      - name: Publish release
+        if: inputs.mode == 'publish'
+        run: gh release edit "$VERSION" --draft=false --latest
