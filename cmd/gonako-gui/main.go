@@ -1447,10 +1447,15 @@ func bindPrivilegedBridge(w *webview.Protected, guiRuntime *guiSession, directWi
 	})
 
 	// Go ↔ JavaScript バインディング: Go言語でビルド (gogen)
-	_ = w.Bind("buildWithGo", func(sourcePath, outPath string) string {
-		res := buildWithGo(sourcePath, outPath)
+	_ = w.Bind("buildWithGo", func(sourcePath, outPath string, guiApp bool) string {
+		res := buildWithGo(sourcePath, outPath, guiApp)
 		b, _ := json.Marshal(res)
 		return string(b)
+	})
+
+	// Go ↔ JavaScript バインディング: Go言語でビルドのヘルプ本文
+	_ = w.Bind("getGoBuildNativeHelp", func() string {
+		return goBuildNativeHelp()
 	})
 }
 

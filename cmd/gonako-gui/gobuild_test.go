@@ -61,7 +61,7 @@ func TestBuildWithGoUsesExistingCheckout(t *testing.T) {
 	}
 	out := filepath.Join(dir, "hello")
 
-	res := buildWithGo(src, out)
+	res := buildWithGo(src, out, false)
 	if called {
 		t.Fatal("既存のチェックアウトがあるのにダウンロード関数が呼ばれた")
 	}
@@ -141,7 +141,7 @@ func TestBuildWithGoDownloadsRealSource(t *testing.T) {
 	}
 	out := filepath.Join(dir, "hello")
 
-	res := buildWithGo(src, out)
+	res := buildWithGo(src, out, false)
 	if !res.OK {
 		t.Fatalf("ビルドに失敗した: %s", res.Error)
 	}
@@ -280,7 +280,7 @@ func TestBuildGoSourceWithSpacedReplacePath(t *testing.T) {
 			}
 			src := []byte("package main\n\nimport _ \"github.com/kujirahand/nadesiko3go/pkg/runtime\"\n\nfunc main() {}\n")
 			outPath := filepath.Join(t.TempDir(), "gonako-test")
-			built, err := buildGoSource(src, srcDir, outPath)
+			built, err := buildGoSource(src, srcDir, outPath, false)
 			if err != nil {
 				t.Fatalf("buildGoSource が失敗した: %v", err)
 			}
@@ -322,7 +322,7 @@ func TestBuildWithGoSpacedCheckoutPath(t *testing.T) {
 	}
 	out := filepath.Join(dir, "hello")
 
-	res := buildWithGo(src, out)
+	res := buildWithGo(src, out, false)
 	if called {
 		t.Fatal("既存のチェックアウトがあるのにダウンロード関数が呼ばれた")
 	}

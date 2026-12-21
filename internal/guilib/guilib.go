@@ -1310,6 +1310,40 @@ func parseWindowConfig(v value.Value) windowConfig {
 	return cfg
 }
 
+// windowChildEnv は『ウィンドウ作成』が別プロセスを起動するときに
+// 子プロセスへ渡す印。子側では別プロセス起動をせず、自分のプロセスで
+// 直接WebViewを開く。
+const windowChildEnv = "GONAKO_WINDOW_CHILD"
+
+// windowRelaunchTarget は『ウィンドウ作成』が別プロセス起動に使う
+// 実行ファイルを返す。対象でなければ "" を返す。
+//
+// 実行ファイル名に "gonako" を含むバイナリだけを対象にするのは、
+// -url などの起動引数を解釈できるのが gonako / gonako-gui だけだから。
+// ただし「Go言語でビルド」(Issue #426) で作った単体アプリのように、
+// 名前に "gonako" を含みながら起動引数を解釈しないバイナリが自分自身を
+// 再起動すると、子がさらに子を生む無限ループになる。そのため、
+// 起動された子プロセス (windowChildEnv が立つ) では再起動しない。
+func windowRelaunchTarget(exe string, isChild bool) string {
+	if isChild {
+		return ""
+	}
+	base := filepath.Base(exe)
+	if strings.Contains(base, "gonako-gui") {
+		return exe
+	}
+	if !strings.Contains(base, "gonako") {
+		return ""
+	}
+	// gonako (CUI) の場合は同じディレクトリにある gonako-gui を探す。
+	// 見つからなければ gonako 自身を起動する (従来の挙動)。
+	cand := filepath.Join(filepath.Dir(exe), "gonako-gui")
+	if _, err := os.Stat(cand); err == nil {
+		return cand
+	}
+	return exe
+}
+
 // cmdCreateWindow opens a WebView window for the given URL or HTML string with options.
 // (OPTION_OBJでURLの|OPTION_OBJでURLを) ウィンドウ作成
 func (p *Plugin) cmdCreateWindow(_ stdlib.Context, args []value.Value) (value.Value, error) {
@@ -1393,27 +1427,24 @@ func (p *Plugin) cmdCreateWindow(_ stdlib.Context, args []value.Value) (value.Va
 	// 実行中のバイナリ（gonako-gui または gonako）があるか確認し、別プロセスで起動
 	// これによりGUIエディタ内からの呼び出しでもUIメインスレッドがブロックされない
 	exe, err := os.Executable()
-	if err == nil && (strings.Contains(filepath.Base(exe), "gonako-gui") || strings.Contains(filepath.Base(exe), "gonako")) {
-		guiExe := exe
-		if !strings.Contains(filepath.Base(exe), "gonako-gui") {
-			// gonako (CUI) の場合は同じディレクトリにある gonako-gui を探す
-			cand := filepath.Join(filepath.Dir(exe), "gonako-gui")
-			if _, err := os.Stat(cand); err == nil {
-				guiExe = cand
+	if err == nil {
+		if guiExe := windowRelaunchTarget(exe, os.Getenv(windowChildEnv) == "1"); guiExe != "" {
+			cmdArgs := []string{
+				"-url", targetURL,
+				"-title", cfg.title,
+				"-width", fmt.Sprintf("%d", cfg.width),
+				"-height", fmt.Sprintf("%d", cfg.height),
 			}
-		}
-		cmdArgs := []string{
-			"-url", targetURL,
-			"-title", cfg.title,
-			"-width", fmt.Sprintf("%d", cfg.width),
-			"-height", fmt.Sprintf("%d", cfg.height),
-		}
-		if cfg.debug {
-			cmdArgs = append(cmdArgs, "-debug")
-		}
-		cmd := exec.Command(guiExe, cmdArgs...)
-		if err := cmd.Start(); err == nil {
-			return value.Undefined(), nil
+			if cfg.debug {
+				cmdArgs = append(cmdArgs, "-debug")
+			}
+			cmd := exec.Command(guiExe, cmdArgs...)
+			// 子プロセス側では再起動せず、直接WebViewを開かせる (下の
+			// windowRelaunchTarget の説明を参照)。
+			cmd.Env = append(os.Environ(), windowChildEnv+"=1")
+			if err := cmd.Start(); err == nil {
+				return value.Undefined(), nil
+			}
 		}
 	}
 

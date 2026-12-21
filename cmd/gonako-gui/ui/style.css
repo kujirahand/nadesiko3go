@@ -1464,6 +1464,26 @@ kbd {
   outline: none;
 }
 
+.dialog-gobuild-label {
+  font-size: 13px;
+  color: var(--text-main);
+  margin-right: 8px;
+  cursor: pointer;
+}
+
+.dialog-gobuild-help-text {
+  max-height: 30vh;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  font-size: 12px;
+  padding: 8px 10px;
+  margin: 0;
+  background-color: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  color: var(--text-main);
+}
+
 .dialog-choice-buttons {
   display: flex;
   flex-wrap: wrap;

@@ -113,6 +113,10 @@ func Generate(prog *ir.Program, opts Options) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	extraImports, err := pluginImportsFor(opts.Plugins)
+	if err != nil {
+		return nil, err
+	}
 
 	irJSON, err := encodeProgram(prog)
 	if err != nil {
@@ -140,7 +144,11 @@ func Generate(prog *ir.Program, opts Options) ([]byte, error) {
 	if pkg == "main" {
 		out.WriteString("\t\"fmt\"\n\t\"os\"\n")
 	}
-	out.WriteString("\n\trt \"github.com/kujirahand/nadesiko3go/pkg/runtime\"\n)\n\n")
+	out.WriteString("\n\trt \"github.com/kujirahand/nadesiko3go/pkg/runtime\"\n")
+	for _, imp := range extraImports {
+		fmt.Fprintf(&out, "\t%s \"%s\"\n", imp[0], imp[1])
+	}
+	out.WriteString(")\n\n")
 	fmt.Fprintf(&out, "// irData is the compiled program (AGENTS.md §6), base64 so that no な\n")
 	fmt.Fprintf(&out, "// でしこ string literal — which may contain any byte, backtick included —\n")
 	fmt.Fprintf(&out, "// can break out of this raw string literal.\n")
