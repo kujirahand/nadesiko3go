@@ -14,7 +14,7 @@ set -euo pipefail
 #   bash install.sh --uninstall
 
 REPO="kujirahand/nadesiko3go"
-DEFAULT_VERSION="3.8.13"
+DEFAULT_VERSION="3.8.14"
 
 usage() {
   cat <<'EOF'
