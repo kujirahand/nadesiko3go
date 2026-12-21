@@ -97,6 +97,10 @@ type Loop struct {
 	running  int
 	external []externalEvent
 	polling  bool
+
+	// pausedTotal は Pause でずらした時間の累計。RunUntil が実行中に
+	// 起きた Pause を自分の終了時刻へ反映するために持つ (#592)。
+	pausedTotal time.Duration
 }
 
 // externalEventは受信の確認も実行もVMと同じスレッドで行う。
@@ -163,6 +167,27 @@ func New(start time.Time) *Loop {
 // Now reports the virtual time. Commands that read the clock must go through
 // here, so that what they see matches the order callbacks run in.
 func (l *Loop) Now() time.Time { return l.now }
+
+// Pause は、プログラムの実行がダイアログの応答待ちなどで実時間の間
+// 止まっていた分だけ、時計と全タイマーの予定時刻を後ろへずらす (#592)。
+//
+// ずらさないと、止まっていた時間の分が「経過した時間」として扱われ、
+// 待ちの後に登録したタイマーは過去の時刻から数え始め、待ちの前に登録した
+// タイマーは残り時間を失って、どちらも再開直後にまとめて発火してしまう。
+// 全タイマーを同じ量だけずらすので、発火順は変わらない。
+// ほかのメソッドと同じく、単一スレッドからの利用を前提とする。
+func (l *Loop) Pause(d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	l.pausedTotal += d
+	l.now = l.now.Add(d)
+	for _, t := range l.byID {
+		t.at = t.at.Add(d)
+	}
+	heap.Init(&l.all)
+	heap.Init(&l.oneShots)
+}
 
 // Post schedules a callback to run once at the given time.
 func (l *Loop) Post(at time.Time, callback host.CallbackID) host.TimerID {
@@ -233,23 +258,30 @@ type Dispatch func(host.CallbackID) error
 // RunUntil advances the clock to until, running every callback due on the way.
 // The clock ends at until even when nothing was scheduled, which is what makes
 // 『N秒待つ』 move time forward.
+//
+// コールバックの中で Pause (ダイアログ待ちなど) が起きたら、その分だけ
+// 終了時刻も後ろへずらす。タイマーだけをずらして終了時刻を固定すると、
+// 待ちの残り区間がダイアログの分だけ短くなり、区間内のタイマーが
+// 発火しないまま RunUntil が終わってしまう (#592)。
 func (l *Loop) RunUntil(until time.Time, dispatch Dispatch) error {
 	if l.running == 0 {
 		l.dispatched = 0
 	}
 	l.running++
 	defer func() { l.running-- }()
+	pausedAtStart := l.pausedTotal
+	deadline := func() time.Time { return until.Add(l.pausedTotal - pausedAtStart) }
 	for {
 		next := l.nextDue()
-		if next == nil || next.at.After(until) {
+		if next == nil || next.at.After(deadline()) {
 			break
 		}
 		if err := l.runOne(next, dispatch); err != nil {
 			return err
 		}
 	}
-	if until.After(l.now) {
-		l.now = until
+	if d := deadline(); d.After(l.now) {
+		l.now = d
 	}
 	return nil
 }
