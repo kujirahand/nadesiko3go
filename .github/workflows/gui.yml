@@ -65,7 +65,7 @@ jobs:
           ldd bin/gonako-gui
 
       - name: Test GUI packages
-        run: ./scripts/go-gui.sh test ./cmd/gonako-gui ./internal/guilib
+        run: ./scripts/go-gui.sh test ./cmd/gonako-gui ./internal/guilib ./pkg/runtimegui
 
       - name: Upload Linux binary
         uses: actions/upload-artifact@v4
@@ -128,7 +128,7 @@ jobs:
       - name: Test GUI packages
         env:
           CGO_LDFLAGS: -Wl,-no_warn_duplicate_libraries
-        run: go test ./cmd/gonako-gui ./internal/guilib
+        run: go test ./cmd/gonako-gui ./internal/guilib ./pkg/runtimegui
 
       - name: Upload macOS binary
         uses: actions/upload-artifact@v4
