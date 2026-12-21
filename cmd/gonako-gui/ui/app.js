@@ -98,6 +98,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const dialogButtonsWrapper = document.getElementById('dialog-buttons-wrapper');
   const dialogListWrapper = document.getElementById('dialog-list-wrapper');
   const dialogList = document.getElementById('dialog-list');
+  const dialogProgressWrapper = document.getElementById('dialog-progress-wrapper');
 
   // タブボタン
   const tabBtnCmd = document.getElementById('tab-btn-cmd');
@@ -358,6 +359,7 @@ document.addEventListener('DOMContentLoaded', () => {
       dialogMessage.textContent = `「${filename}」は変更されています。\n変更を保存しますか？`;
       dialogInputWrapper.style.display = 'none';
       dialogGobuildWrapper.style.display = 'none';
+      dialogProgressWrapper.style.display = 'none';
 
       dialogBtnCancel.style.display = 'inline-flex';
       dialogBtnCancel.textContent = 'キャンセル';
@@ -403,6 +405,7 @@ document.addEventListener('DOMContentLoaded', () => {
       dialogMessage.textContent = message;
       dialogInputWrapper.style.display = 'block';
       dialogGobuildWrapper.style.display = 'none';
+      dialogProgressWrapper.style.display = 'none';
       dialogInput.value = defaultValue;
 
       dialogBtnCancel.style.display = 'inline-flex';
@@ -448,6 +451,47 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // 重い処理 (Go言語でビルド / 実行ファイル変換) の実行中に固まって
+  // 見えないよう、モーダルの進捗ダイアログを出して待つ (#597)。
+  // 処理は Go 側のバックグラウンドジョブで実行し、ポーリングで
+  // 完了を受け取るので、その間も画面は応答する。
+  // 戻り値の関数でダイアログを閉じる (何度呼んでも壊れない)。
+  function showProgressDialog(title, message) {
+    dialogTitle.textContent = title;
+    dialogMessage.textContent = message;
+    dialogInputWrapper.style.display = 'none';
+    dialogGobuildWrapper.style.display = 'none';
+    dialogButtonsWrapper.style.display = 'none';
+    dialogListWrapper.style.display = 'none';
+    dialogProgressWrapper.style.display = 'block';
+    // 進捗表示中はボタン類を一切出さない
+    dialogFooter.style.display = 'none';
+    dialogBtnClose.style.display = 'none';
+    dialogBtnCancel.style.display = 'none';
+    dialogBtnDiscard.style.display = 'none';
+    dialogBtnOk.style.display = 'none';
+    dialogOverlay.style.display = 'flex';
+    return () => {
+      dialogOverlay.style.display = 'none';
+      dialogProgressWrapper.style.display = 'none';
+      dialogFooter.style.display = 'flex';
+    };
+  }
+
+  function sleepMs(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  // startFn が返すジョブIDをポーリングし、結果の JSON 文字列を返す。
+  async function runBuildJob(startFn) {
+    const jobID = await startFn();
+    for (;;) {
+      await sleepMs(300);
+      const st = JSON.parse(await window.pollBuildJob(jobID));
+      if (st.done) return st.result || '';
+    }
+  }
+
   // 「Go言語でビルド」ダイアログのヘルプ本文。取得は1回だけ行いキャッシュする。
   let goBuildHelpCache = null;
   async function fetchGoBuildHelp() {
@@ -490,6 +534,7 @@ document.addEventListener('DOMContentLoaded', () => {
       function cleanup() {
         dialogOverlay.style.display = 'none';
         dialogGobuildWrapper.style.display = 'none';
+        dialogProgressWrapper.style.display = 'none';
         dialogBtnCancel.removeEventListener('click', onCancel);
         dialogBtnOk.removeEventListener('click', onOk);
         dialogInput.removeEventListener('keydown', onKeyDown);
@@ -538,6 +583,7 @@ document.addEventListener('DOMContentLoaded', () => {
       dialogMessage.textContent = message;
       dialogInputWrapper.style.display = 'none';
       dialogGobuildWrapper.style.display = 'none';
+      dialogProgressWrapper.style.display = 'none';
 
       dialogBtnCancel.style.display = 'inline-flex';
       dialogBtnCancel.textContent = 'キャンセル';
@@ -572,6 +618,7 @@ document.addEventListener('DOMContentLoaded', () => {
       dialogMessage.textContent = message;
       dialogInputWrapper.style.display = 'none';
       dialogGobuildWrapper.style.display = 'none';
+      dialogProgressWrapper.style.display = 'none';
 
       dialogBtnCancel.style.display = 'none';
       dialogBtnDiscard.style.display = 'none';
@@ -1219,7 +1266,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // .nako3 なら起動と同時にそのプログラムを実行し、.html ならWebViewで開くアプリになる。
   async function buildAppFromCurrentFolder() {
     closeHamburger();
-    if (typeof window.buildAppFromFolder !== 'function') {
+    if (typeof window.startBuildAppFromFolder !== 'function' || typeof window.pollBuildJob !== 'function') {
       await showAlertDialog('変換できません', 'この機能は gonako-gui 上でのみ使えます。');
       return;
     }
@@ -1259,8 +1306,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const title = pathBaseName(outPath).replace(/\.(exe|app)$/i, '');
     setStatus('実行ファイルに変換中...');
     menuItemBuildApp.disabled = true;
+    const closeProgress = showProgressDialog('実行ファイルに変換',
+      '実行ファイルに変換しています。しばらくお待ちください…');
     try {
-      const res = await window.buildAppFromFolder(folder, currentFilePath, outPath, title);
+      const res = await runBuildJob(() => window.startBuildAppFromFolder(folder, currentFilePath, outPath, title));
+      // 結果アラートを出す前に進捗ダイアログを閉じる
+      closeProgress();
       const data = typeof res === 'string' ? JSON.parse(res) : res;
       if (data.ok) {
         setStatus(data.warning ? `変換完了（警告あり）: ${data.path}` : `変換完了: ${data.path}`);
@@ -1280,9 +1331,13 @@ document.addEventListener('DOMContentLoaded', () => {
         await showAlertDialog('変換エラー', data.error || '変換に失敗しました。');
       }
     } catch (err) {
+      // エラー表示より先に進捗を閉じる (閉じないとフッターが隠れた
+      // ままアラートが出て、OKボタンを押せなくなる)。
+      closeProgress();
       console.error('変換エラー:', err);
       await showAlertDialog('変換エラー', `${err.message || err}`);
     } finally {
+      closeProgress();
       menuItemBuildApp.disabled = false;
     }
   }
@@ -1293,7 +1348,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // GitHubから最新masterを自動でダウンロードしてから使う。
   async function buildWithGoFromCurrentFile() {
     closeHamburger();
-    if (typeof window.buildWithGo !== 'function') {
+    if (typeof window.startBuildWithGo !== 'function' || typeof window.pollBuildJob !== 'function') {
       await showAlertDialog('ビルドできません', 'この機能は gonako-gui 上でのみ使えます。');
       return;
     }
@@ -1326,8 +1381,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     setStatus('Go言語でビルド中...（初回はソースのダウンロードも行います）');
     menuItemGoBuild.disabled = true;
+    const closeProgress = showProgressDialog('Go言語でビルド',
+      gui ? 'GUIアプリをコンパイルしています。しばらくお待ちください…'
+          : 'コンパイルしています。しばらくお待ちください…');
     try {
-      const res = await window.buildWithGo(currentFilePath, outPath, gui);
+      const res = await runBuildJob(() => window.startBuildWithGo(currentFilePath, outPath, gui));
+      // 結果アラートを出す前に進捗ダイアログを閉じる
+      closeProgress();
       const data = typeof res === 'string' ? JSON.parse(res) : res;
       if (data.ok) {
         setStatus(`ビルド完了: ${data.path}`);
@@ -1349,9 +1409,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
     } catch (err) {
+      // エラー表示より先に進捗を閉じる (変換フローと同じ理由)。
+      closeProgress();
       console.error('ビルドエラー:', err);
       await showAlertDialog('ビルドエラー', `${err.message || err}`);
     } finally {
+      closeProgress();
       menuItemGoBuild.disabled = false;
     }
   }

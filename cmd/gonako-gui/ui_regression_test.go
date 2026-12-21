@@ -498,6 +498,29 @@ func TestDOMLifecycleOperationsAreApplied(t *testing.T) {
 	}
 }
 
+// 重い変換処理は、同期バインディングではなくバックグラウンドジョブ＋
+// 進捗ダイアログで実行すること (#597)。同期で呼ぶと完了まで画面が
+// 固まってしまう。
+func TestBuildUsesProgressDialog(t *testing.T) {
+	app := readUIAsset(t, "app.js")
+	for _, required := range []string{
+		"function showProgressDialog(title, message)",
+		"async function runBuildJob(startFn)",
+		"window.startBuildWithGo(currentFilePath, outPath, gui)",
+		"window.startBuildAppFromFolder(folder, currentFilePath, outPath, title)",
+		"window.pollBuildJob(jobID)",
+		"しばらくお待ちください",
+	} {
+		if !strings.Contains(app, required) {
+			t.Fatalf("app.js is missing build progress handling %q", required)
+		}
+	}
+	index := readUIAsset(t, "index.html")
+	if !strings.Contains(index, `id="dialog-progress-wrapper"`) {
+		t.Fatal("index.html is missing dialog-progress-wrapper")
+	}
+}
+
 func TestPromptDialogIgnoresIMEEnter(t *testing.T) {
 	app := readUIAsset(t, "app.js")
 	for _, required := range []string{

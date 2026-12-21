@@ -1523,6 +1523,33 @@ kbd {
   outline: none;
 }
 
+/* 重い処理の実行中に出す進捗表示 (#597) */
+.dialog-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dialog-progress-spinner {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 3px solid var(--border-color);
+  border-top-color: var(--accent-pink);
+  animation: dialog-progress-spin 0.9s linear infinite;
+}
+
+@keyframes dialog-progress-spin {
+  to { transform: rotate(360deg); }
+}
+
+.dialog-progress-text {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
 .dialog-footer {
   display: flex;
   align-items: center;
