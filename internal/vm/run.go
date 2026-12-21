@@ -143,7 +143,7 @@ dispatch:
 				m.setCell(f.captures[inst.A], f.pop(), int(inst.Pos))
 
 			case ir.OpLoadGlobal:
-				f.push(m.globals[inst.A].Get())
+				f.push(m.getGlobal(m.globals[inst.A]))
 
 			case ir.OpStoreGlobal:
 				m.setCell(m.globals[inst.A], f.pop(), int(inst.Pos))
@@ -193,7 +193,7 @@ dispatch:
 				case ir.SrcConst:
 					a = m.constValue(int(inst.B))
 				case ir.SrcGlobal:
-					a = m.globals[inst.B].Get()
+					a = m.getGlobal(m.globals[inst.B])
 				case ir.SrcSpecial:
 					a = m.loadSpecial(f, ir.Special(inst.B))
 				default:
@@ -205,7 +205,7 @@ dispatch:
 				case ir.SrcConst:
 					b = m.constValue(int(inst.C))
 				case ir.SrcGlobal:
-					b = m.globals[inst.C].Get()
+					b = m.getGlobal(m.globals[inst.C])
 				case ir.SrcSpecial:
 					b = m.loadSpecial(f, ir.Special(inst.C))
 				default:
@@ -222,7 +222,7 @@ dispatch:
 				case ir.SrcConst:
 					a = m.constValue(int(inst.B))
 				case ir.SrcGlobal:
-					a = m.globals[inst.B].Get()
+					a = m.getGlobal(m.globals[inst.B])
 				case ir.SrcSpecial:
 					a = m.loadSpecial(f, ir.Special(inst.B))
 				default:
@@ -234,7 +234,7 @@ dispatch:
 				case ir.SrcConst:
 					b = m.constValue(int(inst.C))
 				case ir.SrcGlobal:
-					b = m.globals[inst.C].Get()
+					b = m.getGlobal(m.globals[inst.C])
 				case ir.SrcSpecial:
 					b = m.loadSpecial(f, ir.Special(inst.C))
 				default:
@@ -253,7 +253,7 @@ dispatch:
 				case ir.SrcConst:
 					b = m.constValue(int(inst.B))
 				case ir.SrcGlobal:
-					b = m.globals[inst.B].Get()
+					b = m.getGlobal(m.globals[inst.B])
 				case ir.SrcSpecial:
 					b = m.loadSpecial(f, ir.Special(inst.B))
 				default:
@@ -274,7 +274,7 @@ dispatch:
 				case ir.SrcConst:
 					v = m.constValue(int(inst.B))
 				case ir.SrcGlobal:
-					v = m.globals[inst.B].Get()
+					v = m.getGlobal(m.globals[inst.B])
 				case ir.SrcSpecial:
 					v = m.loadSpecial(f, ir.Special(inst.B))
 				default:
@@ -311,7 +311,7 @@ dispatch:
 				case ir.SrcLocal:
 					container = f.locals[inst.B].Get()
 				case ir.SrcGlobal:
-					container = m.globals[inst.B].Get()
+					container = m.getGlobal(m.globals[inst.B])
 				case ir.SrcCapture:
 					container = f.captures[inst.B].Get()
 				case ir.SrcSpecial:
@@ -325,7 +325,7 @@ dispatch:
 				case ir.SrcConst:
 					idxVal = m.constValue(int(inst.C))
 				case ir.SrcGlobal:
-					idxVal = m.globals[inst.C].Get()
+					idxVal = m.getGlobal(m.globals[inst.C])
 				case ir.SrcSpecial:
 					idxVal = m.loadSpecial(f, ir.Special(inst.C))
 				default:
@@ -407,7 +407,7 @@ dispatch:
 				case ir.SrcConst:
 					a = m.constValue(int(inst.B))
 				case ir.SrcGlobal:
-					a = m.globals[inst.B].Get()
+					a = m.getGlobal(m.globals[inst.B])
 				case ir.SrcSpecial:
 					a = m.loadSpecial(f, ir.Special(inst.B))
 				default:
@@ -419,7 +419,7 @@ dispatch:
 				case ir.SrcConst:
 					b = m.constValue(int(rightIdx))
 				case ir.SrcGlobal:
-					b = m.globals[rightIdx].Get()
+					b = m.getGlobal(m.globals[rightIdx])
 				case ir.SrcSpecial:
 					b = m.loadSpecial(f, ir.Special(rightIdx))
 				default:
@@ -589,6 +589,16 @@ func (m *VM) constString(i int) string {
 // setCell writes a variable cell. A constant getting here means the compiler
 // let an assignment through, which is broken IR rather than a bad program.
 func (m *VM) setCell(cell *value.Cell, v value.Value, pos int) {
+	if cell == m.logCell {
+		// 『表示ログ』への代入は、貯めた分を書き戻してから行い、その後バッファを空に戻す
+		m.flushPrintLog()
+		ok := cell.Set(v)
+		m.syncPrintLog()
+		if !ok {
+			m.failAt("定数へ代入しようとしました。", pos)
+		}
+		return
+	}
 	if !cell.Set(v) {
 		m.failAt("定数へ代入しようとしました。", pos)
 	}
@@ -596,6 +606,15 @@ func (m *VM) setCell(cell *value.Cell, v value.Value, pos int) {
 
 // initCell writes a constant cell for the first time.
 func (m *VM) initCell(cell *value.Cell, v value.Value, pos int) {
+	if cell == m.logCell {
+		m.flushPrintLog()
+		ok := cell.Init(v)
+		m.syncPrintLog()
+		if !ok {
+			m.failAt("定数を二度初期化しようとしました。", pos)
+		}
+		return
+	}
 	if !cell.Init(v) {
 		m.failAt("定数を二度初期化しようとしました。", pos)
 	}
@@ -638,7 +657,7 @@ func (m *VM) loadGlobalByName(name string) value.Value {
 		return m.specials[id]
 	}
 	if i, ok := m.globalIndex[name]; ok {
-		return m.globals[i].Get()
+		return m.getGlobal(m.globals[i])
 	}
 	if name == "母艦パス" && m.bokanPath != "" {
 		return value.String(m.bokanPath)
@@ -664,6 +683,14 @@ func (m *VM) storeGlobalByName(name string, v value.Value) {
 		return
 	}
 	if i, ok := m.globalIndex[name]; ok {
+		if name == logVarName {
+			m.resolveLogCell()
+			m.flushPrintLog()
+			// システム命令による更新は、言語コードからの定数代入とは別の内部操作。
+			m.globals[i].Value = v
+			m.syncPrintLog()
+			return
+		}
 		// システム命令による更新は、言語コードからの定数代入とは別の内部操作。
 		m.globals[i].Value = v
 	}
@@ -895,14 +922,31 @@ func (m *VM) fileName(i int) string {
 // --- stdlib.Context ---
 
 func (m *VM) Print(s string) {
-	if _, ok := m.globalIndex["表示ログ"]; ok {
-		log := value.ToString(m.loadGlobalByName("表示ログ"))
-		if log == "" {
-			log = s
-		} else {
-			log += "\n" + s
+	if len(m.natives) > 0 {
+		// gogen が生成したコードは大域セルを直接読むので、バッファを使わず
+		// 従来どおりその場でセルへ書き戻す。
+		if _, ok := m.globalIndex[logVarName]; ok {
+			log := value.ToString(m.loadGlobalByName(logVarName))
+			if log == "" {
+				log = s
+			} else {
+				log += "\n" + s
+			}
+			m.storeGlobalByName(logVarName, value.String(log))
 		}
-		m.storeGlobalByName("表示ログ", value.String(log))
+		m.host.Print(s)
+		return
+	}
+	if cell := m.resolveLogCell(); cell != nil {
+		st := m.printLogState()
+		if !st.dirty {
+			st.buf.WriteString(value.ToString(cell.Get()))
+			st.dirty = true
+		}
+		if st.buf.Len() > 0 {
+			st.buf.WriteByte('\n')
+		}
+		st.buf.WriteString(s)
 	}
 	m.host.Print(s)
 }
@@ -1071,7 +1115,7 @@ func (m *VM) FindValue(name string) value.Value {
 	}
 	for qualified, i := range m.globalIndex {
 		if strings.HasSuffix(qualified, "__"+name) {
-			return m.globals[i].Get()
+			return m.getGlobal(m.globals[i])
 		}
 	}
 	return value.Undefined()
