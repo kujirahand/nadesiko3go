@@ -13,7 +13,7 @@ param([switch]$Uninstall)
 $ErrorActionPreference = "Stop"
 
 $repo = "kujirahand/nadesiko3go"
-$defaultVersion = "3.8.13"
+$defaultVersion = "3.8.14"
 
 # アンインストール指定の判定 (-Uninstall または環境変数 GONAKO_UNINSTALL が 1 / true)
 if ($env:GONAKO_UNINSTALL -and ($env:GONAKO_UNINSTALL -eq "1" -or $env:GONAKO_UNINSTALL -ieq "true")) {
