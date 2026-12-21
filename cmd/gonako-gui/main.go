@@ -1446,6 +1446,15 @@ func bindPrivilegedBridge(w *webview.Protected, guiRuntime *guiSession, directWi
 		return string(b)
 	})
 
+	// 重い変換処理はバックグラウンドで実行し、UIからポーリングする (#597)。
+	_ = w.Bind("startBuildAppFromFolder", func(folderPath, entryPath, outPath, title string) uint64 {
+		return startBuildJob(func() string {
+			res := buildAppFromFolder(folderPath, entryPath, outPath, title)
+			b, _ := json.Marshal(res)
+			return string(b)
+		})
+	})
+
 	// Go ↔ JavaScript バインディング: Go言語でビルド (gogen)
 	_ = w.Bind("buildWithGo", func(sourcePath, outPath string, guiApp bool) string {
 		res := buildWithGo(sourcePath, outPath, guiApp)
@@ -1453,9 +1462,21 @@ func bindPrivilegedBridge(w *webview.Protected, guiRuntime *guiSession, directWi
 		return string(b)
 	})
 
+	_ = w.Bind("startBuildWithGo", func(sourcePath, outPath string, guiApp bool) uint64 {
+		return startBuildJob(func() string {
+			res := buildWithGo(sourcePath, outPath, guiApp)
+			b, _ := json.Marshal(res)
+			return string(b)
+		})
+	})
+
 	// Go ↔ JavaScript バインディング: Go言語でビルドのヘルプ本文
 	_ = w.Bind("getGoBuildNativeHelp", func() string {
 		return goBuildNativeHelp()
+	})
+
+	_ = w.Bind("pollBuildJob", func(jobID uint64) string {
+		return pollBuildJob(jobID)
 	})
 }
 
