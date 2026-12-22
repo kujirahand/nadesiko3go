@@ -349,6 +349,64 @@ dispatch:
 				container := f.pop()
 				f.push(m.indexSet(container, indexes, v, int(inst.Pos)))
 
+			case ir.OpIndexSetAt:
+				// 『A[I]=V』の形。container・添字・値を取得元から直に読む。
+				// 取得は展開したまま置く (§6)。
+				arrSrc, idxSrc, valSrc := ir.DecodeIndexSetAt(inst.A)
+				idx, val := ir.DecodeIndexSetAtOperands(inst.C)
+				var container, idxVal, v value.Value
+				switch arrSrc {
+				case ir.SrcLocal:
+					container = f.locals[inst.B].Get()
+				case ir.SrcGlobal:
+					container = m.getGlobal(m.globals[inst.B])
+				case ir.SrcCapture:
+					container = f.captures[inst.B].Get()
+				case ir.SrcSpecial:
+					container = m.loadSpecial(f, ir.Special(inst.B))
+				default:
+					container = m.constValue(int(inst.B))
+				}
+				switch idxSrc {
+				case ir.SrcLocal:
+					idxVal = f.locals[idx].Get()
+				case ir.SrcConst:
+					idxVal = m.constValue(int(idx))
+				case ir.SrcGlobal:
+					idxVal = m.getGlobal(m.globals[idx])
+				case ir.SrcSpecial:
+					idxVal = m.loadSpecial(f, ir.Special(idx))
+				default:
+					idxVal = f.captures[idx].Get()
+				}
+				switch valSrc {
+				case ir.SrcLocal:
+					v = f.locals[val].Get()
+				case ir.SrcConst:
+					v = m.constValue(int(val))
+				case ir.SrcGlobal:
+					v = m.getGlobal(m.globals[val])
+				case ir.SrcSpecial:
+					v = m.loadSpecial(f, ir.Special(val))
+				default:
+					v = f.captures[val].Get()
+				}
+
+				// 配列への非負整数の添字なら直に書く。範囲外でも Array.Set が
+				// 伸ばすのでここで済む。負数・小数・巨大な添字は storeOne に任せる
+				// (配列要素ではなくプロパティになる)。
+				if arr, ok := container.Array(); ok {
+					if num, ok := idxVal.Number(); ok && num >= 0 && num <= value.MaxArrayIndex {
+						i := int(num)
+						if float64(i) == num {
+							arr.Set(i, v)
+							f.push(container)
+							continue
+						}
+					}
+				}
+				f.push(m.indexSet1(container, idxVal, v))
+
 			case ir.OpIterKeys:
 				f.push(m.iterKeys(f.pop()))
 
@@ -486,6 +544,55 @@ dispatch:
 				}
 				return f.pop()
 
+			case ir.OpReturnAt:
+				// 『Nで戻る』の形。値をスタックに積まずにそのまま戻す。
+				switch ir.Src(inst.A) {
+				case ir.SrcLocal:
+					return f.locals[inst.B].Get()
+				case ir.SrcConst:
+					return m.constValue(int(inst.B))
+				case ir.SrcGlobal:
+					return m.getGlobal(m.globals[inst.B])
+				case ir.SrcSpecial:
+					return m.loadSpecial(f, ir.Special(inst.B))
+				default:
+					return f.captures[inst.B].Get()
+				}
+
+			case ir.OpBinaryReturn:
+				b := f.pop()
+				a := f.pop()
+				return ops.Binary(ir.BinaryOp(inst.A), a, b)
+
+			case ir.OpBinaryAtReturn:
+				op, left, right := ir.DecodeBinaryAt(inst.A)
+				var a, b value.Value
+				switch left {
+				case ir.SrcLocal:
+					a = f.locals[inst.B].Get()
+				case ir.SrcConst:
+					a = m.constValue(int(inst.B))
+				case ir.SrcGlobal:
+					a = m.getGlobal(m.globals[inst.B])
+				case ir.SrcSpecial:
+					a = m.loadSpecial(f, ir.Special(inst.B))
+				default:
+					a = f.captures[inst.B].Get()
+				}
+				switch right {
+				case ir.SrcLocal:
+					b = f.locals[inst.C].Get()
+				case ir.SrcConst:
+					b = m.constValue(int(inst.C))
+				case ir.SrcGlobal:
+					b = m.getGlobal(m.globals[inst.C])
+				case ir.SrcSpecial:
+					b = m.loadSpecial(f, ir.Special(inst.C))
+				default:
+					b = f.captures[inst.C].Get()
+				}
+				return ops.Binary(op, a, b)
+
 			default:
 				m.failAt(fmt.Sprintf("未知の命令です: %s", inst.Op), int(inst.Pos))
 			}
@@ -545,7 +652,8 @@ func findBlockEnds(code []ir.Inst) []int32 {
 		case ir.OpCallStd, ir.OpCallUser, ir.OpCallValue,
 			ir.OpJump, ir.OpJumpIfFalse, ir.OpJumpIfTrue,
 			ir.OpJumpIfBinaryAt, ir.OpJumpIfNotBinaryAt,
-			ir.OpTry, ir.OpEndTry, ir.OpThrow, ir.OpReturn:
+			ir.OpTry, ir.OpEndTry, ir.OpThrow, ir.OpReturn,
+			ir.OpReturnAt, ir.OpBinaryReturn, ir.OpBinaryAtReturn:
 			starts[pc+1] = true
 		}
 	}

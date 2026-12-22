@@ -8,9 +8,11 @@ package compiler
 // スタックの上げ下げで、それはASTには現れない。AGENTS.md §6 が言うとおり、
 // BenchmarkLoop の時間はディスパッチが約40%、push/pop が約23%を占める。
 //
-// 入れている規則は11。命令列を一度なめるだけの1パスで、まとめた結果を
+// 入れている規則は15。命令列を一度なめるだけの1パスで、まとめた結果を
 // もう一度まとめ直すことはしない (そうしてできる並びが今のところない)。
 //
+//	Load;Load;Binary;Return 1   → BinaryAtReturn    両辺を直に読み結果を直接戻す
+//	Load;Load;Load;IndexSet 1   → IndexSetAt        配列要素へ直に代入する
 //	Load;Load;Binary;StoreLocal → BinaryAtStoreLocal 両辺を直に読み直接代入
 //	Load;Load;Binary;JumpIfFalse/True → JumpIf(Not)BinaryAt 両辺を直に比較して分岐
 //	LoadLocal;Dup;StoreSpecial;Store → StoreSoreAndLocal/Global ループ変数を直に代入
@@ -20,6 +22,8 @@ package compiler
 //	Load;Binary                 → BinaryWith        (式)+X の X を直に読む
 //	Load;StoreLocal             → CopyToLocal       変数の写し・定数の代入
 //	Binary;StoreLocal/Global    → BinaryStoreLocal/Global 計算結果を直に代入
+//	Load;Return 1               → ReturnAt          変数・定数を直に戻す
+//	Binary;Return 1             → BinaryReturn      計算結果を直に戻す
 //	Dup;StoreSpecial;Pop        → StoreSpecial
 //	Load;Pop                    → (なし)
 //
@@ -98,6 +102,13 @@ func jumpTargets(code []ir.Inst) []bool {
 // many it replaces. A width of 0 means nothing matched; an empty replacement
 // means the run goes away entirely.
 func fuseAt(code []ir.Inst, pc int, targets []bool) ([]ir.Inst, int) {
+	// 長い並びを先に試す。短い規則が先に当たると、長い規則の頭を食ってしまう。
+	if inst, ok := fuseBinaryAtReturn(code, pc, targets); ok {
+		return []ir.Inst{inst}, 4
+	}
+	if inst, ok := fuseIndexSetAt(code, pc, targets); ok {
+		return []ir.Inst{inst}, 4
+	}
 	if inst, ok := fuseBinaryAtStoreLocal(code, pc, targets); ok {
 		return []ir.Inst{inst}, 4
 	}
@@ -126,6 +137,12 @@ func fuseAt(code []ir.Inst, pc int, targets []bool) ([]ir.Inst, int) {
 		return []ir.Inst{inst}, 2
 	}
 	if inst, ok := fuseBinaryStore(code, pc, targets); ok {
+		return []ir.Inst{inst}, 2
+	}
+	if inst, ok := fuseReturnAt(code, pc, targets); ok {
+		return []ir.Inst{inst}, 2
+	}
+	if inst, ok := fuseBinaryReturn(code, pc, targets); ok {
 		return []ir.Inst{inst}, 2
 	}
 	if dropLoadPop(code, pc, targets) {
@@ -456,5 +473,116 @@ func fuseCopyToLocal(code []ir.Inst, pc int, targets []bool) (ir.Inst, bool) {
 		B:   code[pc].A,
 		C:   store.A,
 		Pos: store.Pos,
+	}, true
+}
+
+// fuseBinaryAtReturn は『Load;Load;Binary;Return 1』に当てはめる。
+// 両辺を取得元から直に読んで演算し、結果をスタックに積まずにそのまま戻す。
+// 『(A+B)で戻る』のような関数の最後の式が対象。
+func fuseBinaryAtReturn(code []ir.Inst, pc int, targets []bool) (ir.Inst, bool) {
+	if pc+3 >= len(code) || targets[pc+1] || targets[pc+2] || targets[pc+3] {
+		return ir.Inst{}, false
+	}
+	left, ok := loadSrc(code[pc])
+	if !ok {
+		return ir.Inst{}, false
+	}
+	right, ok := loadSrc(code[pc+1])
+	if !ok {
+		return ir.Inst{}, false
+	}
+	op := code[pc+2]
+	if op.Op != ir.OpBinary {
+		return ir.Inst{}, false
+	}
+	ret := code[pc+3]
+	if ret.Op != ir.OpReturn || ret.A != 1 {
+		return ir.Inst{}, false
+	}
+	return ir.Inst{
+		Op:  ir.OpBinaryAtReturn,
+		A:   ir.EncodeBinaryAt(ir.BinaryOp(op.A), left, right),
+		B:   code[pc].A,
+		C:   code[pc+1].A,
+		Pos: op.Pos,
+	}, true
+}
+
+// fuseIndexSetAt は『Load;Load;Load;IndexSet 1』に当てはめる。
+// container・添字・値を取得元から直に読んで添字代入し、書き戻すべき
+// container だけを積む。添字と値の添字は C に16ビットずつ詰めるので、
+// どちらかが入りきらなければまとめない。
+func fuseIndexSetAt(code []ir.Inst, pc int, targets []bool) (ir.Inst, bool) {
+	if pc+3 >= len(code) || targets[pc+1] || targets[pc+2] || targets[pc+3] {
+		return ir.Inst{}, false
+	}
+	arrSrc, ok := loadSrc(code[pc])
+	if !ok {
+		return ir.Inst{}, false
+	}
+	idxSrc, ok := loadSrc(code[pc+1])
+	if !ok {
+		return ir.Inst{}, false
+	}
+	valSrc, ok := loadSrc(code[pc+2])
+	if !ok {
+		return ir.Inst{}, false
+	}
+	set := code[pc+3]
+	if set.Op != ir.OpIndexSet || set.B != 1 {
+		return ir.Inst{}, false
+	}
+	idx, val := code[pc+1].A, code[pc+2].A
+	if idx < 0 || idx >= 65536 || val < 0 || val >= 65536 {
+		return ir.Inst{}, false
+	}
+	return ir.Inst{
+		Op:  ir.OpIndexSetAt,
+		A:   ir.EncodeIndexSetAt(arrSrc, idxSrc, valSrc),
+		B:   code[pc].A,
+		C:   ir.EncodeIndexSetAtOperands(idx, val),
+		Pos: set.Pos,
+	}, true
+}
+
+// fuseReturnAt は『Load;Return 1』に当てはめる。変数や定数をスタックに
+// 積まずにそのまま戻り値にする。戻り値のない Return (A=0) は対象外。
+func fuseReturnAt(code []ir.Inst, pc int, targets []bool) (ir.Inst, bool) {
+	if pc+1 >= len(code) || targets[pc+1] {
+		return ir.Inst{}, false
+	}
+	src, ok := loadSrc(code[pc])
+	if !ok {
+		return ir.Inst{}, false
+	}
+	ret := code[pc+1]
+	if ret.Op != ir.OpReturn || ret.A != 1 {
+		return ir.Inst{}, false
+	}
+	return ir.Inst{
+		Op:  ir.OpReturnAt,
+		A:   int32(src),
+		B:   code[pc].A,
+		Pos: ret.Pos,
+	}, true
+}
+
+// fuseBinaryReturn は『Binary;Return 1』に当てはめる。スタックの2値を
+// 演算した結果を積み直さずにそのまま戻す (再帰呼び出しどうしの和など)。
+func fuseBinaryReturn(code []ir.Inst, pc int, targets []bool) (ir.Inst, bool) {
+	if pc+1 >= len(code) || targets[pc+1] {
+		return ir.Inst{}, false
+	}
+	if code[pc].Op != ir.OpBinary {
+		return ir.Inst{}, false
+	}
+	ret := code[pc+1]
+	if ret.Op != ir.OpReturn || ret.A != 1 {
+		return ir.Inst{}, false
+	}
+	return ir.Inst{
+		Op:  ir.OpBinaryReturn,
+		A:   code[pc].A, // BinaryOp
+		Pos: code[pc].Pos,
 	}, true
 }

@@ -166,6 +166,23 @@ const (
 	// OpCopyToLocal は取得元 A の B 番目を、スタックを経ずにローカル C へ
 	// 代入する。『Load;StoreLocal』をまとめたもの (変数の写しや定数の代入)。
 	OpCopyToLocal
+	// OpIndexSetAt は container・添字・値を取得元から直に読んで1次元の添字代入を
+	// 行い、書き戻すべき container を積む。『Load;Load;Load;IndexSet 1』をまとめたもの。
+	//
+	// A は3つの取得元 (→ EncodeIndexSetAt)、B は container の添字、
+	// C は添字の添字と値の添字 (→ EncodeIndexSetAtOperands)。
+	OpIndexSetAt
+	// OpReturnAt は取得元 A の B 番目を、スタックを経ずにそのまま戻り値にする。
+	// 『Load;Return 1』をまとめたもの。
+	OpReturnAt
+	// OpBinaryReturn はスタックの2値に二項演算 A を適用し、結果をそのまま
+	// 戻り値にする。『Binary;Return 1』をまとめたもの。
+	OpBinaryReturn
+	// OpBinaryAtReturn は両辺を取得元から直に読んで二項演算し、結果をそのまま
+	// 戻り値にする。『Load;Load;Binary;Return 1』をまとめたもの。
+	//
+	// A は演算子と両辺の取得元 (→ EncodeBinaryAt)、B は左辺の添字、C は右辺の添字。
+	OpBinaryAtReturn
 )
 
 // BinaryOp identifies the operator an OpBinary instruction applies. The names
@@ -321,8 +338,15 @@ func ReadsSpecial(inst Inst, id Special) bool {
 	case OpBinaryWith, OpBinaryWithStoreLocal:
 		_, right := DecodeBinaryWith(inst.A)
 		return is(right, inst.B)
-	case OpCopyToLocal:
+	case OpCopyToLocal, OpReturnAt:
 		return is(Src(inst.A), inst.B)
+	case OpIndexSetAt:
+		arrSrc, idxSrc, valSrc := DecodeIndexSetAt(inst.A)
+		idx, val := DecodeIndexSetAtOperands(inst.C)
+		return is(arrSrc, inst.B) || is(idxSrc, idx) || is(valSrc, val)
+	case OpBinaryAtReturn:
+		_, left, right := DecodeBinaryAt(inst.A)
+		return is(left, inst.B) || is(right, inst.C)
 	}
 	return false
 }
@@ -335,6 +359,27 @@ func EncodeIndexGetAt(arrSrc, idxSrc Src) int32 {
 // DecodeIndexGetAt unpacks container and index sources from A.
 func DecodeIndexGetAt(a int32) (arrSrc, idxSrc Src) {
 	return Src(a & 0xF), Src((a >> 4) & 0xF)
+}
+
+// EncodeIndexSetAt は container・添字・値の取得元を OpIndexSetAt の A へ詰める。
+func EncodeIndexSetAt(arrSrc, idxSrc, valSrc Src) int32 {
+	return int32(arrSrc) | int32(idxSrc)<<4 | int32(valSrc)<<8
+}
+
+// DecodeIndexSetAt は EncodeIndexSetAt が詰めた取得元を取り出す。
+func DecodeIndexSetAt(a int32) (arrSrc, idxSrc, valSrc Src) {
+	return Src(a & 0xF), Src((a >> 4) & 0xF), Src((a >> 8) & 0xF)
+}
+
+// EncodeIndexSetAtOperands は添字の添字と値の添字 (どちらも16ビット) を
+// OpIndexSetAt の C へ詰める。値の添字が32768以上なら C は負になる。
+func EncodeIndexSetAtOperands(idx, val int32) int32 {
+	return int32(uint32(idx)&0xFFFF) | int32(uint32(val)&0xFFFF)<<16
+}
+
+// DecodeIndexSetAtOperands は EncodeIndexSetAtOperands が詰めた添字を取り出す。
+func DecodeIndexSetAtOperands(c int32) (idx, val int32) {
+	return int32(uint32(c) & 0xFFFF), int32(uint32(c) >> 16 & 0xFFFF)
 }
 
 // Special identifies one of the values the language keeps outside the ordinary
@@ -429,6 +474,8 @@ var opNames = map[Op]string{
 	OpEnsureArray: "EnsureArray",
 	OpBinaryWith:  "BinaryWith", OpBinaryWithStoreLocal: "BinaryWithStoreLocal",
 	OpCopyToLocal: "CopyToLocal",
+	OpIndexSetAt:  "IndexSetAt",
+	OpReturnAt:    "ReturnAt", OpBinaryReturn: "BinaryReturn", OpBinaryAtReturn: "BinaryAtReturn",
 }
 
 func (o Op) String() string {

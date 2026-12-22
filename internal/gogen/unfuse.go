@@ -12,6 +12,7 @@ import (
 // 戻すのは次のもの。
 //
 //   - OpBinaryWith / OpBinaryWithStoreLocal / OpCopyToLocal
+//   - OpIndexSetAt / OpReturnAt / OpBinaryReturn / OpBinaryAtReturn (取得元に関係なく常に)
 //   - 取得元にシステム値 (ir.SrcSpecial) を含む OpBinaryAt などの融合命令
 //
 // これらはVMのディスパッチを減らすための命令で、生成するGoのコードでは
@@ -148,6 +149,33 @@ func expandFused(inst ir.Inst) ([]ir.Inst, bool) {
 			load(arrSrc, inst.B),
 			load(idxSrc, inst.C),
 			{Op: ir.OpIndexGet, B: 1, Pos: pos},
+		}, true
+	case ir.OpIndexSetAt:
+		arrSrc, idxSrc, valSrc := ir.DecodeIndexSetAt(inst.A)
+		idx, val := ir.DecodeIndexSetAtOperands(inst.C)
+		return []ir.Inst{
+			load(arrSrc, inst.B),
+			load(idxSrc, idx),
+			load(valSrc, val),
+			{Op: ir.OpIndexSet, B: 1, Pos: pos},
+		}, true
+	case ir.OpReturnAt:
+		return []ir.Inst{
+			load(ir.Src(inst.A), inst.B),
+			{Op: ir.OpReturn, A: 1, Pos: pos},
+		}, true
+	case ir.OpBinaryReturn:
+		return []ir.Inst{
+			{Op: ir.OpBinary, A: inst.A, Pos: pos},
+			{Op: ir.OpReturn, A: 1, Pos: pos},
+		}, true
+	case ir.OpBinaryAtReturn:
+		op, left, right := ir.DecodeBinaryAt(inst.A)
+		return []ir.Inst{
+			load(left, inst.B),
+			load(right, inst.C),
+			{Op: ir.OpBinary, A: int32(op), Pos: pos},
+			{Op: ir.OpReturn, A: 1, Pos: pos},
 		}, true
 	}
 	return nil, false

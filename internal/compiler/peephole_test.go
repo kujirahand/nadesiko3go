@@ -290,3 +290,92 @@ func TestFuseSpecialSource(t *testing.T) {
 		t.Error("『回数<4』が SrcSpecial を使う分岐にまとまっていない")
 	}
 }
+
+// --- Issue #602: IndexSetAt / Return 融合 ---
+
+func TestFuseIndexSetAt602(t *testing.T) {
+	tests := []struct{ code, want string }{
+		{"A=[0,0,0,0]\nI=2\nA[I]=99\nA[2]を表示", "99"},
+		{"A=[0,0,0]\nV=7\nI=1\nA[I]=V\nAを表示", "0,7,0"},
+		{"A=[]\nA[3]=9\nA[3]を表示", "9"},
+		{"D={}\nD[「k」]=5\nD[「k」]を表示", "5"},
+		// 書き戻しが必要なケース: 未定義の変数へ添字代入で配列が作られる
+		{"A[1]=42\nA[1]を表示", "42"},
+		// Sieve の内側ループの形
+		{"●(上限までの)個数とは\n\t合成数=[]\n\t候補=2\n\t((候補*候補)<=上限)の間\n\t\t倍数=候補*候補\n\t\t(倍数<=上限)の間\n\t\t\t合成数[倍数]=1\n\t\t\t倍数=倍数+候補\n\t\tここまで\n\t\t候補=候補+1\n\tここまで\n\t合成数を戻す\nここまで\n(10までの個数)を表示", ",,,,1,,1,,1,1,1"},
+	}
+	for _, tt := range tests {
+		if got := run(t, tt.code); got != tt.want {
+			t.Errorf("%q = %q, want %q", tt.code, got, tt.want)
+		}
+	}
+	if ops := allOps(t, tests[0].code); ops[ir.OpIndexSetAt] == 0 {
+		t.Errorf("IndexSetAt にまとまっていない: %v", ops)
+	}
+	if ops := allOps(t, tests[3].code); ops[ir.OpIndexSetAt] == 0 {
+		t.Errorf("辞書代入が IndexSetAt にまとまっていない: %v", ops)
+	}
+}
+
+func TestFuseReturnAt602(t *testing.T) {
+	tests := []struct{ code, want string }{
+		{"●(Nの)テストとは\n\tNで戻る\nここまで\n(5のテスト)を表示", "5"},
+		{"●テストとは\n\t42で戻る\nここまで\nテストを表示", "42"},
+		{"●テストとは\n\t「あ」で戻る\nここまで\nテストを表示", "あ"},
+		{"G=3\n●テストとは\n\tGで戻る\nここまで\nテストを表示", "3"},
+	}
+	for _, tt := range tests {
+		if got := run(t, tt.code); got != tt.want {
+			t.Errorf("%q = %q, want %q", tt.code, got, tt.want)
+		}
+	}
+	if ops := allOps(t, tests[0].code); ops[ir.OpReturnAt] == 0 {
+		t.Errorf("ReturnAt にまとまっていない: %v", ops)
+	}
+}
+
+func TestFuseBinaryAtReturn602(t *testing.T) {
+	tests := []struct{ code, want string }{
+		{"●(AとBの)テストとは\n\t(A+B)で戻る\nここまで\n(3と4のテスト)を表示", "7"},
+		{"●(AとBの)テストとは\n\t(A&B)で戻る\nここまで\n(「あ」と「い」のテスト)を表示", "あい"},
+		{"●(Aの)テストとは\n\t(A*3)で戻る\nここまで\n(5のテスト)を表示", "15"},
+		// 非可換な演算で左右の取り違えを検出する
+		{"●(AとBの)テストとは\n\t(A-B)で戻る\nここまで\n(10と3のテスト)を表示", "7"},
+		{"●(AとBの)テストとは\n\t(A/B)で戻る\nここまで\n(10と2のテスト)を表示", "5"},
+	}
+	for _, tt := range tests {
+		if got := run(t, tt.code); got != tt.want {
+			t.Errorf("%q = %q, want %q", tt.code, got, tt.want)
+		}
+	}
+	if ops := allOps(t, tests[0].code); ops[ir.OpBinaryAtReturn] == 0 {
+		t.Errorf("BinaryAtReturn にまとまっていない: %v", ops)
+	}
+}
+
+func TestFuseBinaryReturn602(t *testing.T) {
+	// 左辺・右辺とも呼び出し結果 (Load ではない) の Binary;Return
+	code := "●(Aの)二倍とは\n\t(A*2)で戻る\nここまで\n●(Aの)テストとは\n\t((Aの二倍)+(Aの二倍))で戻る\nここまで\n(3のテスト)を表示"
+	if got, want := run(t, code), "12"; got != want {
+		t.Errorf("%q = %q, want %q", code, got, want)
+	}
+	if ops := allOps(t, code); ops[ir.OpBinaryReturn] == 0 {
+		t.Errorf("BinaryReturn にまとまっていない: %v", ops)
+	}
+	// BinaryReturn でも左右の順序が保たれること (非可換)
+	codeNR := "●(Aの)三倍とは\n\t(A*3)で戻る\nここまで\n●(Aの)二倍とは\n\t(A*2)で戻る\nここまで\n●(Aの)テストとは\n\t((Aの三倍)-(Aの二倍))で戻る\nここまで\n(3のテスト)を表示"
+	if got, want := run(t, codeNR), "3"; got != want {
+		t.Errorf("BinaryReturn 非可換 = %q, want %q", got, want)
+	}
+	// Fibonacci の形: 再帰呼び出しどうしの和を直接戻す
+	fib := "●(Nの)フィボとは\n\tもしN<=1ならばNで戻る\n\t(((N-1)のフィボ)+((N-2)のフィボ))で戻る\nここまで\n(15のフィボ)を表示"
+	if got, want := run(t, fib), "610"; got != want {
+		t.Errorf("fib = %q, want %q", got, want)
+	}
+	if ops := allOps(t, fib); ops[ir.OpBinaryReturn] == 0 {
+		t.Errorf("fib の BinaryReturn がない: %v", ops)
+	}
+	if ops := allOps(t, fib); ops[ir.OpReturnAt] == 0 {
+		t.Errorf("fib の ReturnAt (Nで戻る) がない: %v", ops)
+	}
+}
