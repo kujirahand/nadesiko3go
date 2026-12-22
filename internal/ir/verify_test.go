@@ -337,3 +337,97 @@ func TestValidateNewFusedInstructions(t *testing.T) {
 		t.Errorf("定数スロットへの代入: err = %v", err)
 	}
 }
+
+// --- Issue #602 ---
+
+func TestStackDelta602(t *testing.T) {
+	tests := []struct {
+		inst         ir.Inst
+		needs, delta int
+	}{
+		{ir.Inst{Op: ir.OpIndexSetAt}, 0, +1},
+		{ir.Inst{Op: ir.OpReturnAt}, 0, 0},
+		{ir.Inst{Op: ir.OpBinaryReturn}, 2, -2},
+		{ir.Inst{Op: ir.OpBinaryAtReturn}, 0, 0},
+	}
+	for _, tt := range tests {
+		needs, delta := ir.StackDelta(tt.inst)
+		if needs != tt.needs || delta != tt.delta {
+			t.Errorf("%s = (needs %d, delta %d), want (%d, %d)", tt.inst.Op, needs, delta, tt.needs, tt.delta)
+		}
+	}
+	if ir.CurrentVersion != 10 {
+		t.Errorf("CurrentVersion = %d, want 10", ir.CurrentVersion)
+	}
+}
+
+func TestValidate602(t *testing.T) {
+	good := []struct {
+		name string
+		prog ir.Program
+	}{
+		{"IndexSetAtで終わる形", program([]ir.Inst{
+			{Op: ir.OpIndexSetAt, A: ir.EncodeIndexSetAt(ir.SrcLocal, ir.SrcConst, ir.SrcConst), B: 0, C: ir.EncodeIndexSetAtOperands(0, 0)},
+			{Op: ir.OpPop},
+			{Op: ir.OpReturn, A: 0},
+		}, 1)},
+		{"ReturnAtが終端", program([]ir.Inst{
+			{Op: ir.OpReturnAt, A: int32(ir.SrcLocal), B: 0},
+		}, 0)},
+		{"BinaryReturnが終端", program([]ir.Inst{
+			{Op: ir.OpLoadConst, A: 0},
+			{Op: ir.OpLoadConst, A: 0},
+			{Op: ir.OpBinaryReturn, A: int32(ir.BinAdd)},
+		}, 2)},
+		{"BinaryAtReturnが終端", program([]ir.Inst{
+			{Op: ir.OpBinaryAtReturn, A: ir.EncodeBinaryAt(ir.BinAdd, ir.SrcLocal, ir.SrcConst), B: 0, C: 0},
+		}, 0)},
+	}
+	for _, tt := range good {
+		if err := tt.prog.Validate(); err != nil {
+			t.Errorf("%s: Validate = %v, want nil", tt.name, err)
+		}
+	}
+	bad := []struct {
+		name string
+		code []ir.Inst
+	}{
+		{"IndexSetAtの値の添字が範囲外", []ir.Inst{
+			{Op: ir.OpIndexSetAt, A: ir.EncodeIndexSetAt(ir.SrcLocal, ir.SrcConst, ir.SrcConst), B: 0, C: ir.EncodeIndexSetAtOperands(0, 9)},
+			{Op: ir.OpPop},
+			{Op: ir.OpReturn, A: 0},
+		}},
+		{"IndexSetAtの添字が範囲外", []ir.Inst{
+			{Op: ir.OpIndexSetAt, A: ir.EncodeIndexSetAt(ir.SrcLocal, ir.SrcConst, ir.SrcConst), B: 0, C: ir.EncodeIndexSetAtOperands(9, 0)},
+			{Op: ir.OpPop},
+			{Op: ir.OpReturn, A: 0},
+		}},
+		{"ReturnAtの添字が範囲外", []ir.Inst{
+			{Op: ir.OpReturnAt, A: int32(ir.SrcConst), B: 9},
+		}},
+		{"BinaryAtReturnの右辺が範囲外", []ir.Inst{
+			{Op: ir.OpBinaryAtReturn, A: ir.EncodeBinaryAt(ir.BinAdd, ir.SrcLocal, ir.SrcConst), B: 0, C: 9},
+		}},
+	}
+	for _, tt := range bad {
+		if err := program(tt.code, 2).Validate(); err == nil {
+			t.Errorf("%s: Validate = nil, want error", tt.name)
+		}
+	}
+}
+
+func TestReadsSpecial602(t *testing.T) {
+	kaisu := int32(ir.SpecialKaisu)
+	if !ir.ReadsSpecial(ir.Inst{Op: ir.OpReturnAt, A: int32(ir.SrcSpecial), B: kaisu}, ir.SpecialKaisu) {
+		t.Error("ReturnAt の SrcSpecial を検出できない")
+	}
+	if !ir.ReadsSpecial(ir.Inst{Op: ir.OpIndexSetAt, A: ir.EncodeIndexSetAt(ir.SrcLocal, ir.SrcConst, ir.SrcSpecial), B: 0, C: ir.EncodeIndexSetAtOperands(0, kaisu)}, ir.SpecialKaisu) {
+		t.Error("IndexSetAt の値 SrcSpecial を検出できない")
+	}
+	if !ir.ReadsSpecial(ir.Inst{Op: ir.OpBinaryAtReturn, A: ir.EncodeBinaryAt(ir.BinAdd, ir.SrcSpecial, ir.SrcConst), B: kaisu, C: 0}, ir.SpecialKaisu) {
+		t.Error("BinaryAtReturn の SrcSpecial を検出できない")
+	}
+	if ir.ReadsSpecial(ir.Inst{Op: ir.OpBinaryReturn, A: int32(ir.BinAdd)}, ir.SpecialKaisu) {
+		t.Error("BinaryReturn は Src を持たない")
+	}
+}

@@ -103,3 +103,54 @@ func TestUnfuseRemovesNewFusedInstructions(t *testing.T) {
 		t.Fatalf("元のプログラムが書き換えられました: %d → %d", fused, again)
 	}
 }
+
+// --- Issue #602: 新融合命令はすべて元の並びへ戻す ---
+
+func TestExpand602(t *testing.T) {
+	tests := []struct {
+		name string
+		inst ir.Inst
+		want []ir.Op
+	}{
+		{"IndexSetAt", ir.Inst{Op: ir.OpIndexSetAt, A: ir.EncodeIndexSetAt(ir.SrcLocal, ir.SrcConst, ir.SrcGlobal), B: 1, C: ir.EncodeIndexSetAtOperands(2, 3)},
+			[]ir.Op{ir.OpLoadLocal, ir.OpLoadConst, ir.OpLoadGlobal, ir.OpIndexSet}},
+		{"ReturnAt", ir.Inst{Op: ir.OpReturnAt, A: int32(ir.SrcLocal), B: 2},
+			[]ir.Op{ir.OpLoadLocal, ir.OpReturn}},
+		{"BinaryReturn", ir.Inst{Op: ir.OpBinaryReturn, A: int32(ir.BinAdd)},
+			[]ir.Op{ir.OpBinary, ir.OpReturn}},
+		{"BinaryAtReturn", ir.Inst{Op: ir.OpBinaryAtReturn, A: ir.EncodeBinaryAt(ir.BinMul, ir.SrcLocal, ir.SrcConst), B: 1, C: 2},
+			[]ir.Op{ir.OpLoadLocal, ir.OpLoadConst, ir.OpBinary, ir.OpReturn}},
+	}
+	for _, tt := range tests {
+		seq, ok := expandFused(tt.inst)
+		if !ok {
+			t.Errorf("%s: 展開されませんでした", tt.name)
+			continue
+		}
+		if len(seq) != len(tt.want) {
+			t.Errorf("%s: 展開後の命令数 = %d, want %d (%v)", tt.name, len(seq), len(tt.want), seq)
+			continue
+		}
+		for i, op := range tt.want {
+			if seq[i].Op != op {
+				t.Errorf("%s: seq[%d] = %s, want %s", tt.name, i, seq[i].Op, op)
+			}
+		}
+	}
+	// IndexSetAt の展開では IndexSet の B=1 と、値の添字が保たれること
+	seq, _ := expandFused(ir.Inst{Op: ir.OpIndexSetAt, A: ir.EncodeIndexSetAt(ir.SrcLocal, ir.SrcConst, ir.SrcGlobal), B: 1, C: ir.EncodeIndexSetAtOperands(2, 3)})
+	if seq[3].B != 1 {
+		t.Errorf("IndexSet の B = %d, want 1", seq[3].B)
+	}
+	if seq[2].A != 3 {
+		t.Errorf("値の Load の A = %d, want 3", seq[2].A)
+	}
+	if seq[1].A != 2 {
+		t.Errorf("添字の Load の A = %d, want 2", seq[1].A)
+	}
+	// Return 系の展開では Return の A=1 が保たれること
+	seq, _ = expandFused(ir.Inst{Op: ir.OpReturnAt, A: int32(ir.SrcLocal), B: 2})
+	if seq[1].A != 1 {
+		t.Errorf("Return の A = %d, want 1", seq[1].A)
+	}
+}

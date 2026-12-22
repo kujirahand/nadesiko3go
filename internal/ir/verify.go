@@ -25,6 +25,15 @@ func StackDelta(inst Inst) (needs int, delta int) {
 		OpJumpIfBinaryAt, OpJumpIfNotBinaryAt,
 		OpStoreSoreAndLocal, OpStoreSoreAndGlobal, OpCopyToLocal:
 		return 0, 0
+	case OpReturnAt, OpBinaryAtReturn:
+		// 戻り値を取得元から直に読み、スタックには触れずに関数を抜ける
+		return 0, 0
+	case OpBinaryReturn:
+		// 両辺をスタックから取り、結果を積まずに関数を抜ける
+		return 2, -2
+	case OpIndexSetAt:
+		// container・添字・値を取得元から直に読み、書き戻した container を積む
+		return 0, +1
 	case OpBinaryWith:
 		// 左辺をスタックから取り、結果を積む
 		return 1, 0
@@ -190,6 +199,30 @@ func (p Program) validateFunc(fi int, constGlobals map[int]bool) error {
 			if err := p.checkSrc(fi, i, f, idxSrc, int(inst.C)); err != nil {
 				return err
 			}
+		case OpIndexSetAt:
+			arrSrc, idxSrc, valSrc := DecodeIndexSetAt(inst.A)
+			idx, val := DecodeIndexSetAtOperands(inst.C)
+			if err := p.checkSrc(fi, i, f, arrSrc, int(inst.B)); err != nil {
+				return err
+			}
+			if err := p.checkSrc(fi, i, f, idxSrc, int(idx)); err != nil {
+				return err
+			}
+			if err := p.checkSrc(fi, i, f, valSrc, int(val)); err != nil {
+				return err
+			}
+		case OpReturnAt:
+			if err := p.checkSrc(fi, i, f, Src(inst.A), int(inst.B)); err != nil {
+				return err
+			}
+		case OpBinaryAtReturn:
+			_, left, right := DecodeBinaryAt(inst.A)
+			if err := p.checkSrc(fi, i, f, left, int(inst.B)); err != nil {
+				return err
+			}
+			if err := p.checkSrc(fi, i, f, right, int(inst.C)); err != nil {
+				return err
+			}
 		case OpBinaryAtStoreLocal:
 			_, left, right, dst := DecodeBinaryAtStoreLocal(inst.A)
 			if dst < 0 || int(dst) >= f.NumVars {
@@ -290,14 +323,20 @@ func (p Program) validateFunc(fi int, constGlobals map[int]bool) error {
 		if inst.B < 0 {
 			return bad(i, "Bが負です: %d", inst.B)
 		}
-		// JumpIfBinaryAt はCの上位16ビットを符号なしの添字として使う。
+		// JumpIfBinaryAt / IndexSetAt はCの上位16ビットを符号なしの添字として使う。
 		// 添字が32768以上ならint32全体は負になるが、正しいエンコードである。
-		if inst.C < 0 && inst.Op != OpJumpIfBinaryAt && inst.Op != OpJumpIfNotBinaryAt {
+		if inst.C < 0 && inst.Op != OpJumpIfBinaryAt && inst.Op != OpJumpIfNotBinaryAt &&
+			inst.Op != OpIndexSetAt {
 			return bad(i, "Cが負です: %d", inst.C)
 		}
 	}
-	// 実行が命令列の末尾を走り抜けないよう、必ず Return で終わる
-	if len(f.Code) == 0 || f.Code[len(f.Code)-1].Op != OpReturn {
+	// 実行が命令列の末尾を走り抜けないよう、必ず Return 系の命令で終わる
+	if len(f.Code) == 0 {
+		return bad(0, "関数がReturnで終わっていません")
+	}
+	switch f.Code[len(f.Code)-1].Op {
+	case OpReturn, OpReturnAt, OpBinaryReturn, OpBinaryAtReturn:
+	default:
 		return bad(len(f.Code), "関数がReturnで終わっていません")
 	}
 	return nil
@@ -420,7 +459,7 @@ func ComputeDepths(fi int, f Func) (int, []int, error) {
 		}
 
 		switch inst.Op {
-		case OpReturn:
+		case OpReturn, OpReturnAt, OpBinaryReturn, OpBinaryAtReturn:
 			continue // ここで関数を抜ける
 		case OpJump:
 			work = append(work, todo{int(inst.A), next})

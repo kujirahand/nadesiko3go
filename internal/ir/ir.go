@@ -13,7 +13,8 @@ import "encoding/json"
 // バージョン8で システム変数『引数』(SpecialArgs) が加わった。
 // バージョン9で 融合命令の取得元 SrcSpecial と、OpBinaryWith /
 // OpBinaryWithStoreLocal / OpCopyToLocal が加わった。
-const CurrentVersion = 9
+// バージョン10で OpIndexSetAt / OpReturnAt / OpBinaryReturn / OpBinaryAtReturn が加わった。
+const CurrentVersion = 10
 
 type Program struct {
 	Version int     `json:"version"`
