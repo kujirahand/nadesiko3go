@@ -58,9 +58,53 @@ func (g *generator) genFunc(out *bytes.Buffer, i int, fn *ir.Func) {
 
 	if len(tries) == 0 {
 		g.genSimple(out, i, fn)
-		return
+	} else {
+		g.genWithHandlers(out, i, fn, tries)
 	}
-	g.genWithHandlers(out, i, fn, tries)
+	// nativeN が正本で、数値と証明できた関数には直接呼び出し用の numN も足す
+	if g.types.isNumericFunc(i) {
+		g.genNumericFunc(out, i, fn)
+	}
+}
+
+// genNumericFunc writes numN: the same body as nativeN, but taking its
+// arguments as float64 and returning float64, with no frame at all
+// (→ computeNumericFuncs が、フレームなしで意味論が変わらないことを保証する)。
+// The depth limit callClosure enforces is kept through EnterDirectCall, so a
+// runaway recursion still stops with the same message.
+func (g *generator) genNumericFunc(out *bytes.Buffer, i int, fn *ir.Func) {
+	params := make([]string, len(fn.Params))
+	argOf := map[int]int{}
+	for j, p := range fn.Params {
+		params[j] = fmt.Sprintf("a%d float64", j)
+		argOf[p.Slot] = j
+	}
+	sig := "m *rt.Machine"
+	if len(params) > 0 {
+		sig += ", " + strings.Join(params, ", ")
+	}
+	fmt.Fprintf(out, "func num%d(%s) float64 {\n", i, sig)
+	out.WriteString("\tif !m.EnterDirectCall() {\n")
+	out.WriteString("\t\tm.Fail(\"関数の呼び出しが深すぎます。再帰が止まらなくなっていませんか。\", -1)\n")
+	out.WriteString("\t}\n")
+	out.WriteString("\tdefer m.ExitDirectCall()\n")
+	out.WriteString(stackPrelude(fn.MaxStack))
+	// 一般経路へ落ちる生成が万一あってもコンパイルできるように置いておく
+	out.WriteString(callArgsPrelude(fn))
+	promoted := g.types.promotedLocals(i)
+	for slot := 0; slot < fn.NumVars; slot++ {
+		if !promoted[slot] {
+			continue
+		}
+		if j, ok := argOf[slot]; ok {
+			fmt.Fprintf(out, "\tl%d := a%d\n\t_ = l%d\n", slot, j, slot)
+			continue
+		}
+		fmt.Fprintf(out, "\tvar l%d float64\n\t_ = l%d\n", slot, slot)
+	}
+	out.WriteString("\tgoto L0\n")
+	g.emitBodyMode(out, i, fn, retNumeric, specialsPointer(), "\treturn 0\n", true)
+	out.WriteString("}\n\n")
 }
 
 // tryTargets collects the distinct resume points an OpTry in fn opens, which
@@ -366,6 +410,8 @@ type retKind int
 const (
 	retSimple retKind = iota
 	retHandled
+	// retNumeric は numN 用。戻り値は生の float64
+	retNumeric
 )
 
 // specialsAccess writes accesses to the VM frame's system-value array. Both
@@ -398,6 +444,9 @@ type fnEmit struct {
 	gpromoted map[int]bool
 	ret       retKind
 	specials  specialsAccess
+	// numeric は numN (数値変異体) を書いているとき true。『それ』への
+	// 代入を捨てる (→ computeNumericFuncs)。
+	numeric bool
 }
 
 // slotValue reads stack slot i as a boxed rt.Value, boxing it if the slot is
@@ -457,12 +506,18 @@ func (e *fnEmit) convert(out []bool, to int) {
 // no slot to name, and nothing can jump to them (a jump would make them
 // reachable).
 func (g *generator) emitBody(out *bytes.Buffer, fi int, fn *ir.Func, ret retKind, specials specialsAccess, tail string) {
+	g.emitBodyMode(out, fi, fn, ret, specials, tail, false)
+}
+
+// emitBodyMode is emitBody with numeric telling whether this is the numN
+// variant (→ genNumericFunc).
+func (g *generator) emitBodyMode(out *bytes.Buffer, fi int, fn *ir.Func, ret retKind, specials specialsAccess, tail string, numeric bool) {
 	e := &fnEmit{
 		g: g, out: out, fi: fi, fn: fn, codeLen: len(fn.Code),
 		depths: g.types.depths[fi], stacks: g.types.stacks[fi],
 		promoted:  g.types.promotedLocals(fi),
 		gpromoted: g.types.promotedGlobalsFor(fi),
-		ret:       ret, specials: specials,
+		ret:       ret, specials: specials, numeric: numeric,
 	}
 	targets := jumpTargets(fn.Code, e.depths)
 	for pc, inst := range fn.Code {
@@ -606,6 +661,11 @@ func (e *fnEmit) emitInst(inst ir.Inst, pc int) {
 		live = setValue(after(0), d, expr)
 
 	case ir.OpStoreSpecial:
+		if e.numeric && ir.Special(inst.A) == ir.SpecialSore {
+			// 数値変異体では『それ』への代入を捨てる (→ computeNumericFuncs)
+			live = after(1)
+			break
+		}
 		val := e.slotValue(st, top(0))
 		if ir.Special(inst.A).IsFrameSpecial() {
 			fmt.Fprintf(out, "\t%s\n", e.specials.set(int(inst.A), val))
@@ -615,6 +675,12 @@ func (e *fnEmit) emitInst(inst ir.Inst, pc int) {
 		live = after(1)
 
 	case ir.OpStoreSoreAndLocal, ir.OpStoreSoreAndGlobal:
+		if e.numeric && inst.Op == ir.OpStoreSoreAndLocal {
+			// 数値変異体では『それ』への代入を捨て、昇格済みの局所変数だけ写す
+			fmt.Fprintf(out, "\tl%d = l%d\n", inst.B, inst.A)
+			live = append([]bool(nil), st...)
+			break
+		}
 		srcExpr := e.g.operandExpr(e.fi, ir.SrcLocal, int(inst.A))
 		fmt.Fprintf(out, "\t%s\n", e.specials.set(int(ir.SpecialSore), srcExpr))
 		dst := int(inst.B)
@@ -815,6 +881,14 @@ func (e *fnEmit) emitInst(inst ir.Inst, pc int) {
 			fmt.Sprintf("m.CallStd(%d, %s, %d)", inst.A, e.argSlice(st, d, int(inst.B)), int(inst.Pos)))
 
 	case ir.OpCallUser:
+		if expr, ok := e.numericCall(st, d, inst); ok {
+			if wantsFloat(d - int(inst.B)) {
+				live = setFloat(after(int(inst.B)), d-int(inst.B), expr)
+			} else {
+				live = setValue(after(int(inst.B)), d-int(inst.B), "rt.Number("+expr+")")
+			}
+			break
+		}
 		live = setValue(after(int(inst.B)), d-int(inst.B),
 			fmt.Sprintf("m.CallUser(%d, %s)", inst.A, e.argBuf(st, d-int(inst.B), int(inst.B))))
 
@@ -884,6 +958,14 @@ func (e *fnEmit) emitInst(inst ir.Inst, pc int) {
 		live = after(1)
 
 	case ir.OpReturn:
+		if e.ret == retNumeric {
+			if inst.A != 0 {
+				fmt.Fprintf(out, "\treturn %s\n", e.slotFloat(st, top(0)))
+			} else {
+				out.WriteString("\treturn 0\n")
+			}
+			return
+		}
 		value := "rt.Undefined()"
 		if inst.A != 0 {
 			value = e.slotValue(st, top(0))
@@ -1007,6 +1089,30 @@ func (e *fnEmit) argBuf(st []bool, base, n int) string {
 		fmt.Fprintf(e.out, "\tcallArgs[%d] = %s\n", i, e.slotValue(st, base+i))
 	}
 	return fmt.Sprintf("callArgs[:%d]", n)
+}
+
+// numericCall writes OpCallUser as a direct numN call when the callee has a
+// numeric variant, the argument count matches its parameters, and every
+// argument slot is a raw float64 here. ok == false means the general
+// m.CallUser path. argBuf is not used: it writes callArgs as a side effect.
+func (e *fnEmit) numericCall(st []bool, d int, inst ir.Inst) (expr string, ok bool) {
+	callee := int(inst.A)
+	argc := int(inst.B)
+	if !e.g.types.isNumericFunc(callee) || argc != len(e.g.prog.Funcs[callee].Params) {
+		return "", false
+	}
+	args := make([]string, argc)
+	for j := 0; j < argc; j++ {
+		slot := d - argc + j
+		if slot < 0 || slot >= len(st) || !st[slot] {
+			return "", false
+		}
+		args[j] = e.slotFloat(st, slot)
+	}
+	if argc == 0 {
+		return fmt.Sprintf("num%d(m)", callee), true
+	}
+	return fmt.Sprintf("num%d(m, %s)", callee, strings.Join(args, ", ")), true
 }
 
 // argSliceRange builds a []rt.Value from n slots starting at base.

@@ -191,6 +191,21 @@ func (m *VM) RestoreCallState(s CallState) {
 	m.depth = s.depth
 }
 
+// EnterDirectCall は gogen の数値直接呼び出し (numN) が callClosure の
+// 深さ制限を引き継ぐための入口。false のときは深さ制限超過で、呼び出し側は
+// callClosure と同じ文面で Fail する。
+func (m *VM) EnterDirectCall() bool {
+	m.depth++
+	if m.options.MaxFrames > 0 && m.depth > m.options.MaxFrames {
+		m.depth--
+		return false
+	}
+	return true
+}
+
+// ExitDirectCall は EnterDirectCall と対になる出口。
+func (m *VM) ExitDirectCall() { m.depth-- }
+
 func (m *VM) Recover(r any) (msg string, isNako bool) {
 	np, ok := r.(nakoPanic)
 	if !ok {
