@@ -107,6 +107,10 @@ type typeInfo struct {
 	// function globalOwner, not in its cell (→ promotableGlobals).
 	promotedGlobals map[int]bool
 	globalOwner     int
+	// numericFuncs[fi] means the function also gets numN, a variant taking
+	// and returning raw float64 that a proven call site calls directly
+	// (→ computeNumericFuncs)。
+	numericFuncs map[int]bool
 }
 
 // analyzeEnv carries what the whole-program pass needs to know about the
@@ -209,7 +213,155 @@ func analyze(prog *ir.Program, env analyzeEnv) *typeInfo {
 	if len(info.promotedGlobals) > 0 {
 		info.globalOwner = prog.Main
 	}
+	info.numericFuncs = computeNumericFuncs(prog, info)
 	return info
+}
+
+// computeNumericFuncs picks the functions that get a numN variant: every
+// argument and every return value proven to be a number (#604)。
+//
+// なぜフレームを作らずに呼んでよいか。下のホワイトリストに入る命令は、
+// 数値の局所変数 (Goの変数へ昇格済み) とオペランドスタックだけで完結し、
+// フレームのシステム値・大域変数・セル・標準命令に一切触れない。だから
+// フレームがなくても意味論は変わらない。例外は『それ』への代入で、これは
+// 数値変異体では捨てる。捨ててよいのは、この関数も直接呼び出し先も『それ』を
+// 読まない (OpLoadSpecial が不適格) からで、呼び出し側の『それ』は
+// 呼び出し側のIRが自分で更新する。
+//
+// 値として取り出されうる関数 (escapes) は、引数が見えない呼び出しを受け
+// うるので外す。OpCallUser は呼び先も適格であることが条件なので、まず
+// 呼び先を適格と仮置きして候補を作り、呼び先が落ちた関数を不動点まで落とす。
+func computeNumericFuncs(prog *ir.Program, info *typeInfo) map[int]bool {
+	cand := map[int]bool{}
+	for fi := range prog.Funcs {
+		if info.numericCandidate(prog, fi) {
+			cand[fi] = true
+		}
+	}
+	for {
+		changed := false
+		for fi := range cand {
+			fn := &prog.Funcs[fi]
+			depths := info.depths[fi]
+			for pc, inst := range fn.Code {
+				if depths[pc] == ir.Unvisited || inst.Op != ir.OpCallUser {
+					continue
+				}
+				if !cand[int(inst.A)] {
+					delete(cand, fi)
+					changed = true
+					break
+				}
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	return cand
+}
+
+// numericCandidate checks every numN condition except whether the callees of
+// OpCallUser survive (→ computeNumericFuncs)。
+func (info *typeInfo) numericCandidate(prog *ir.Program, fi int) bool {
+	if fi == prog.Main || fi < 0 || fi >= len(prog.Funcs) {
+		return false
+	}
+	fn := &prog.Funcs[fi]
+	if fn.Async || unsafeToInfer(fn) || info.escapes[fi] {
+		return false
+	}
+	promoted := info.promoted[fi]
+	for _, p := range fn.Params {
+		if !info.localIsNumber(fi, p.Slot) || !promoted[p.Slot] {
+			return false
+		}
+	}
+	depths := info.depths[fi]
+	stacks := info.stacks[fi]
+	n := len(fn.Code)
+	// 関数の末尾へ落ちる経路は未定義を返すので数値にならない
+	if len(depths) > n && depths[n] != ir.Unvisited {
+		return false
+	}
+	// okSrc は融合命令の取得元が定数か、昇格済みの局所変数であること
+	okSrc := func(src ir.Src, index int) bool {
+		switch src {
+		case ir.SrcConst:
+			return true
+		case ir.SrcLocal:
+			return promoted[index]
+		}
+		return false
+	}
+	returns := 0
+	for pc, inst := range fn.Code {
+		if depths[pc] == ir.Unvisited {
+			continue
+		}
+		switch inst.Op {
+		case ir.OpJump, ir.OpJumpIfFalse, ir.OpJumpIfTrue,
+			ir.OpJumpIfBinaryAt, ir.OpJumpIfNotBinaryAt:
+			if int(inst.A) >= n {
+				return false
+			}
+		}
+		switch inst.Op {
+		case ir.OpNop, ir.OpLoadConst, ir.OpPop, ir.OpDup, ir.OpBinary, ir.OpUnary,
+			ir.OpJump, ir.OpJumpIfFalse, ir.OpJumpIfTrue:
+		case ir.OpLoadLocal, ir.OpStoreLocal:
+			if !promoted[int(inst.A)] {
+				return false
+			}
+		case ir.OpBinaryStoreLocal:
+			if !promoted[int(inst.B)] {
+				return false
+			}
+		case ir.OpStoreSpecial:
+			if ir.Special(inst.A) != ir.SpecialSore {
+				return false
+			}
+		case ir.OpStoreSoreAndLocal:
+			if !promoted[int(inst.A)] || !promoted[int(inst.B)] {
+				return false
+			}
+		case ir.OpBinaryAt:
+			_, left, right := ir.DecodeBinaryAt(inst.A)
+			if !okSrc(left, int(inst.B)) || !okSrc(right, int(inst.C)) {
+				return false
+			}
+		case ir.OpBinaryAtStoreLocal:
+			_, left, right, dst := ir.DecodeBinaryAtStoreLocal(inst.A)
+			if !promoted[int(dst)] || !okSrc(left, int(inst.B)) || !okSrc(right, int(inst.C)) {
+				return false
+			}
+		case ir.OpJumpIfBinaryAt, ir.OpJumpIfNotBinaryAt:
+			_, left, right, rightIdx := ir.DecodeJumpBinaryAt(inst.C)
+			if !okSrc(left, int(inst.B)) || !okSrc(right, int(rightIdx)) {
+				return false
+			}
+		case ir.OpCallUser:
+			// 呼び先が適格かは不動点で確かめる。ここでは引数の数だけ見る
+			callee := int(inst.A)
+			if callee < 0 || callee >= len(prog.Funcs) || int(inst.B) != len(prog.Funcs[callee].Params) {
+				return false
+			}
+		case ir.OpReturn:
+			d := depths[pc]
+			if inst.A != 1 || d < 1 || d > len(stacks[pc]) || !stacks[pc][d-1] {
+				return false
+			}
+			returns++
+		default:
+			return false
+		}
+	}
+	return returns > 0
+}
+
+// isNumericFunc reports whether fi gets a numN variant.
+func (info *typeInfo) isNumericFunc(fi int) bool {
+	return info.numericFuncs[fi]
 }
 
 // promotableGlobals picks the globals the main function may keep in an
