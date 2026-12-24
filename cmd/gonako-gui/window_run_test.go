@@ -58,10 +58,10 @@ func TestInlineRunDoesNotTouchRealWindowController(t *testing.T) {
 	real := &sessionWindowController{info: guilib.WindowInfo{Width: 999, Height: 999}}
 	session := &guiSession{window: real}
 
-	result := session.runWithWindow(`
+	result := session.run(runRequest{code: `
 設定＝{"サイズ":[320,240]}
 設定で母艦のウィンドウ変更。
-`, "inline.nako3", false, nil, nil, newVirtualWindowController())
+`, filename: "inline.nako3", windows: newVirtualWindowController()})
 	if !result.OK {
 		t.Fatalf("実行に失敗しました: %s", result.Error)
 	}

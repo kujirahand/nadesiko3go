@@ -22,7 +22,7 @@ func TestSyncRunReturnsErrorWhileExecMuHeld(t *testing.T) {
 
 	started := make(chan RunResult, 1)
 	go func() {
-		started <- session.run("「あ」と言う", "gui.nako3", true, nil, nil)
+		started <- session.run(runRequest{code: "「あ」と言う", filename: "gui.nako3", windowMode: true})
 	}()
 
 	select {
@@ -46,7 +46,7 @@ func TestSyncRunReturnsErrorWhileExecMuHeld(t *testing.T) {
 	session.execMu.Unlock()
 
 	// 実行が終われば、同じセッションで普通に動く。
-	result := session.run("「あ」と言う", "gui.nako3", true, nil, nil)
+	result := session.run(runRequest{code: "「あ」と言う", filename: "gui.nako3", windowMode: true})
 	if !result.OK {
 		t.Fatalf("解放後の同期実行が失敗した: %#v", result)
 	}
@@ -86,7 +86,7 @@ func TestSyncRunCompiledReturnsErrorWhileExecMuHeld(t *testing.T) {
 // 同期実行の予約だけでは、応答待ちの非同期実行を変更しない。
 func TestReserveSyncRunPreservesAsyncDialog(t *testing.T) {
 	session := &guiSession{}
-	runID := session.start("「入力」と尋ねる", "dialog.nako3", true, nil, nil)
+	runID := session.start(runRequest{code: "「入力」と尋ねる", filename: "dialog.nako3", windowMode: true})
 	t.Cleanup(func() { session.cancelPendingDialogs() })
 	collector := newAsyncCollector(session, runID)
 	dialog := waitForDialog(t, collector)

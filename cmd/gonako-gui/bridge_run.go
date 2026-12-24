@@ -9,11 +9,11 @@ import (
 func bindRunHandlers(w *webview.Protected, guiRuntime *guiSession, directWindow *directNativeWindowController, initialWorkingDir string) {
 	// Go ↔ JavaScript バインディング: 独自HTMLから使う従来の実行API
 	_ = w.Bind("runNakoCode", func(code string) string {
-		result := guiRuntime.runWithWindow(code, "gui.nako3", false, nil, nil, directWindow)
+		result := guiRuntime.run(runRequest{code: code, filename: "gui.nako3", windows: directWindow})
 		return marshalJSON(result)
 	})
 	_ = w.Bind("startNakoCode", func(code string) uint64 {
-		return guiRuntime.start(code, "gui.nako3", false, nil, nil)
+		return guiRuntime.start(runRequest{code: code, filename: "gui.nako3"})
 	})
 
 	// 実行中のプログラムへ停止を要求する (#590)
@@ -23,7 +23,7 @@ func bindRunHandlers(w *webview.Protected, guiRuntime *guiSession, directWindow 
 
 	// 内蔵エディタ用。ファイル位置とウィンドウ表示モードも受け取る。
 	// CWDはプロセス全体で共有されるため、ここではos.Chdirしない。決めた
-	// 作業ディレクトリをrunWithWindowInDirへ渡し、移動と復元はexecMuで
+	// 作業ディレクトリをrunRequest.workDirでrunへ渡し、移動と復元はexecMuで
 	// 直列化した内側（実行中）で行う。
 	// 相対パスの絶対化は呼び出し時点のプロセスCWDを使い、実行中のCWD変更とは同期しない。
 	_ = w.Bind("runNakoFile", func(code string, filePath string, windowMode bool) string {
@@ -31,19 +31,33 @@ func bindRunHandlers(w *webview.Protected, guiRuntime *guiSession, directWindow 
 
 		// 「母艦」はエディタ内蔵実行（インライン・コマンドライン）では実際の
 		// エディタウィンドウを動かさない疑似コントローラーを使う（#97）。
-		result := guiRuntime.runWithWindowSource(code, runFile, editorSourcePath(filePath), windowMode, nil, nil, newVirtualWindowController(), workDir)
+		result := guiRuntime.run(runRequest{
+			code:       code,
+			filename:   runFile,
+			sourcePath: editorSourcePath(filePath),
+			windowMode: windowMode,
+			windows:    newVirtualWindowController(),
+			workDir:    workDir,
+		})
 		return marshalJSON(result)
 	})
 
 	// ダイアログを使うプログラムはWebViewのUIスレッドを塞がないよう、
 	// バックグラウンドで実行してHTML側から進捗を取得する。
 	// CWDはプロセス全体で共有されるため、ここではos.Chdirせず、決めた
-	// 作業ディレクトリをstartWithWindowへ渡す。実際の移動と復元は実行
+	// 作業ディレクトリをrunRequest.workDirでstartへ渡す。実際の移動と復元は実行
 	// goroutine側がexecMuで直列化した内側で行う。
 	// 相対パスの絶対化は呼び出し時点のプロセスCWDを使い、実行中のCWD変更とは同期しない。
 	_ = w.Bind("startNakoFile", func(code string, filePath string, windowMode bool) uint64 {
 		runFile, workDir := nakoRunLocation(filePath, initialWorkingDir)
-		return guiRuntime.startWithWindowSource(code, runFile, editorSourcePath(filePath), windowMode, nil, nil, newVirtualWindowController(), workDir)
+		return guiRuntime.start(runRequest{
+			code:       code,
+			filename:   runFile,
+			sourcePath: editorSourcePath(filePath),
+			windowMode: windowMode,
+			windows:    newVirtualWindowController(),
+			workDir:    workDir,
+		})
 	})
 
 	// 「ウィンドウ(GUI)」実行モード。エディタとは別プロセス・別ウィンドウで

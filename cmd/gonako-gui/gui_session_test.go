@@ -17,7 +17,7 @@ func TestGUISessionRetainsVMForBrowserEvents(t *testing.T) {
 　カウント=カウント+1
 　「{カウント}回」を表示
 ここまで`
-	initial := session.run(code, "gui.nako3", true, nil, nil)
+	initial := session.run(runRequest{code: code, filename: "gui.nako3", windowMode: true})
 	if !initial.OK || initial.RunID == 0 {
 		t.Fatalf("initial result = %#v", initial)
 	}
@@ -40,8 +40,8 @@ func TestGUISessionRetainsVMForBrowserEvents(t *testing.T) {
 
 func TestGUISessionRejectsStaleEvents(t *testing.T) {
 	session := &guiSession{}
-	first := session.run("「前」のボタン作成", "gui.nako3", true, nil, nil)
-	second := session.run("「後」のボタン作成", "gui.nako3", true, nil, nil)
+	first := session.run(runRequest{code: "「前」のボタン作成", filename: "gui.nako3", windowMode: true})
+	second := session.run(runRequest{code: "「後」のボタン作成", filename: "gui.nako3", windowMode: true})
 	if first.RunID == second.RunID {
 		t.Fatal("run ids must change")
 	}
@@ -52,7 +52,7 @@ func TestGUISessionRejectsStaleEvents(t *testing.T) {
 }
 
 func TestSynchronousGUIRunKeepsSayFallback(t *testing.T) {
-	result := (&guiSession{}).run("「テスト」と言う", "gui.nako3", true, nil, nil)
+	result := (&guiSession{}).run(runRequest{code: "「テスト」と言う", filename: "gui.nako3", windowMode: true})
 	if !result.OK || result.Output != "テスト\n" {
 		t.Fatalf("result = %#v", result)
 	}
@@ -62,10 +62,10 @@ func TestSynchronousGUIRunKeepsSayFallback(t *testing.T) {
 // #48: これが無いと出力はすべてプログラム終了後にまとめて出てしまう。
 func TestAsyncRunStreamsOutputWhileRunning(t *testing.T) {
 	session := &guiSession{}
-	runID := session.start(`3回
+	runID := session.start(runRequest{code: `3回
 	「あ」と表示
 	0.05秒待つ
-ここまで`, "loop.nako3", false, nil, nil)
+ここまで`, filename: "loop.nako3"})
 
 	deadline := time.Now().Add(3 * time.Second)
 	sawOutputBeforeDone := false
@@ -95,9 +95,9 @@ func TestAsyncRunStreamsOutputWhileRunning(t *testing.T) {
 // closeBundledWindow() でウィンドウを閉じてしまう。
 func TestAsyncRunDeliversEveryOperationThroughStream(t *testing.T) {
 	session := &guiSession{}
-	runID := session.start(`ボタン=「送信」のボタン作成
+	runID := session.start(runRequest{code: `ボタン=「送信」のボタン作成
 0.1秒待つ
-「done」と表示`, "gui.nako3", true, nil, nil)
+「done」と表示`, filename: "gui.nako3", windowMode: true})
 
 	collector := newAsyncCollector(session, runID)
 	status := waitForAsyncDone(t, collector)
@@ -123,8 +123,8 @@ func TestAsyncRunDeliversEveryOperationThroughStream(t *testing.T) {
 // UIスレッド上で処理されるので、ここで待つとウィンドウごと固まる。
 func TestDispatchDuringRunDoesNotBlock(t *testing.T) {
 	session := &guiSession{}
-	runID := session.start(`ボタン=「送信」のボタン作成
-2秒待つ`, "gui.nako3", true, nil, nil)
+	runID := session.start(runRequest{code: `ボタン=「送信」のボタン作成
+2秒待つ`, filename: "gui.nako3", windowMode: true})
 
 	// 画面部品が届く＝実行中である、と分かってからクリックする。
 	collector := newAsyncCollector(session, runID)
@@ -182,7 +182,7 @@ func TestFormGUISampleCompiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := (&guiSession{}).run(string(code), "sample.nako3", true, nil, nil)
+	result := (&guiSession{}).run(runRequest{code: string(code), filename: "sample.nako3", windowMode: true})
 	if !result.OK {
 		t.Fatalf("sample failed: %s", result.Error)
 	}
@@ -198,7 +198,7 @@ func TestDOMGUISampleCompilesAndHandlesEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := &guiSession{}
-	result := session.run(string(code), samplePath, true, nil, nil)
+	result := session.run(runRequest{code: string(code), filename: samplePath, windowMode: true})
 	if !result.OK {
 		t.Fatalf("sample failed: %s", result.Error)
 	}
@@ -253,7 +253,7 @@ func TestAdditionalDOMPartsSampleCompilesAndHandlesChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := &guiSession{}
-	result := session.run(string(code), samplePath, true, nil, nil)
+	result := session.run(runRequest{code: string(code), filename: samplePath, windowMode: true})
 	if !result.OK {
 		t.Fatalf("sample failed: %s", result.Error)
 	}
@@ -324,7 +324,7 @@ func TestDOMLifecycleOperationsReachGUISession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := (&guiSession{}).run(string(code), samplePath, true, nil, nil)
+	result := (&guiSession{}).run(runRequest{code: string(code), filename: samplePath, windowMode: true})
 	if !result.OK {
 		t.Fatalf("lifecycle program failed: %s", result.Error)
 	}
@@ -356,14 +356,14 @@ func TestGUIAsyncDialogs(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			session := &guiSession{}
-			runID := session.start(`
+			runID := session.start(runRequest{code: `
 ダイアログキャンセル値は「きゃんせる」
 「こんにちは」と言う
 A=「数値を入力」と尋ねる
 B=「続ける？」で二択
 型=Aの変数型確認
 「{A}:{型}:{B}」を表示
-`, "dialog.nako3", true, nil, nil)
+`, filename: "dialog.nako3", windowMode: true})
 
 			want := []struct {
 				kind     string
@@ -426,7 +426,7 @@ B=「入力」と文字尋ねる
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			session := &guiSession{}
-			runID := session.start(tt.code, "prompt-cancel.nako3", true, nil, nil)
+			runID := session.start(runRequest{code: tt.code, filename: "prompt-cancel.nako3", windowMode: true})
 			collector := newAsyncCollector(session, runID)
 			for range 2 {
 				status := waitForDialog(t, collector)
@@ -457,7 +457,7 @@ func TestEventHandlerDialogDoesNotDeadlock(t *testing.T) {
 それのクリック時には
 　「あ」と言う
 ここまで`
-	initial := session.run(code, "gui.nako3", true, nil, nil)
+	initial := session.run(runRequest{code: code, filename: "gui.nako3", windowMode: true})
 	if !initial.OK {
 		t.Fatalf("initial result = %#v", initial)
 	}
@@ -489,7 +489,7 @@ func TestEventHandlerDialogDoesNotDeadlock(t *testing.T) {
 // 差し替わった分を見落とし、前の画面の状態を書き換えてしまう。
 func TestEventRejectedWhenRunSwitchesWhileWaitingForLock(t *testing.T) {
 	session := &guiSession{}
-	first := session.run("「前」のボタン作成", "gui.nako3", true, nil, nil)
+	first := session.run(runRequest{code: "「前」のボタン作成", filename: "gui.nako3", windowMode: true})
 	if !first.OK {
 		t.Fatalf("initial result = %#v", first)
 	}
@@ -624,8 +624,8 @@ func TestBundledAsyncProgramPageUsesHTMLDialogs(t *testing.T) {
 // まま解放できないため、2つ目の実行は永久に待たされる。
 func TestNewRunCancelsPendingDialogAndReleasesExecMu(t *testing.T) {
 	session := &guiSession{}
-	firstID := session.start(`「入力」と尋ねる
-「{それ}」と表示`, "first.nako3", true, nil, nil)
+	firstID := session.start(runRequest{code: `「入力」と尋ねる
+「{それ}」と表示`, filename: "first.nako3", windowMode: true})
 
 	first := newAsyncCollector(session, firstID)
 	dialog := waitForDialog(t, first)
@@ -634,7 +634,7 @@ func TestNewRunCancelsPendingDialogAndReleasesExecMu(t *testing.T) {
 	}
 
 	// 応答を返さずに、新しい実行を始める。
-	secondID := session.start(`「2つ目」と表示`, "second.nako3", true, nil, nil)
+	secondID := session.start(runRequest{code: `「2つ目」と表示`, filename: "second.nako3", windowMode: true})
 	second := newAsyncCollector(session, secondID)
 	done := waitForAsyncDone(t, second)
 	if done.Result == nil || !done.Result.OK {
@@ -661,7 +661,7 @@ func TestNewRunCancelsPendingDialogAndReleasesExecMu(t *testing.T) {
 // 待機中の実行がエラー終了し、execMu が解放されること。
 func TestCancelPendingDialogsUnblocksWaitingRun(t *testing.T) {
 	session := &guiSession{}
-	runID := session.start(`「閉じる前」と言う`, "close.nako3", true, nil, nil)
+	runID := session.start(runRequest{code: `「閉じる前」と言う`, filename: "close.nako3", windowMode: true})
 	collector := newAsyncCollector(session, runID)
 	waitForDialog(t, collector)
 
@@ -674,7 +674,7 @@ func TestCancelPendingDialogsUnblocksWaitingRun(t *testing.T) {
 	}
 
 	// execMu が解放されている＝次の実行が普通に完了する。
-	next := session.run(`「次の実行」と表示`, "next.nako3", true, nil, nil)
+	next := session.run(runRequest{code: `「次の実行」と表示`, filename: "next.nako3", windowMode: true})
 	if !next.OK || next.Output != "次の実行\n" {
 		t.Fatalf("打ち切り後に次の実行が動かない: %#v", next)
 	}
@@ -803,7 +803,7 @@ func TestNewRunCancelsDialogsTheOldRunEmitsLater(t *testing.T) {
 	session := &guiSession{}
 	old := &guiAsyncRun{session: session, dialogEpoch: session.dialogEpoch}
 
-	// startWithWindow / startCompiled と同じ順。先に打ち切ってから予約する。
+	// start / startCompiled と同じ順。先に打ち切ってから予約する。
 	if n := session.cancelPendingDialogs(); n != 0 {
 		t.Fatalf("待機前の打ち切り件数 = %d, want 0", n)
 	}
@@ -883,12 +883,12 @@ func TestLoaderCancelsPendingDialogsOnUnload(t *testing.T) {
 
 // waitForRunExit は、非同期実行のgoroutineが完全に終わるまで待つ。
 //
-// startWithWindow のgoroutineは、実行結果を finish で公開した後に、
+// start のgoroutineは、実行結果を finish で公開した後に、
 // 遅れて os.Chdir で作業フォルダを元へ戻し、最後に execMu を解放する。
 // finish を見ただけではまだ後片付けが残っており、ここで待たずにテストを
 // 終えると、プロセス全体の作業フォルダがその後のテスト（include_build_test.go
 // など）の途中で書き換わってしまう。execMu を取れることが、
-// 後片付けまで終わった印になる（→ startWithWindow の defer の順序）。
+// 後片付けまで終わった印になる（→ start の defer の順序）。
 func waitForRunExit(t *testing.T, session *guiSession) {
 	t.Helper()
 	done := make(chan struct{})

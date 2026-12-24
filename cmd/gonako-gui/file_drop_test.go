@@ -18,7 +18,7 @@ func TestFileDropSampleAndBrowserBridge(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := &guiSession{}
-	initial := session.run(string(code), "drop.nako3", true, nil, nil)
+	initial := session.run(runRequest{code: string(code), filename: "drop.nako3", windowMode: true})
 	if !initial.OK {
 		t.Fatalf("ひな形の実行: %s", initial.Error)
 	}

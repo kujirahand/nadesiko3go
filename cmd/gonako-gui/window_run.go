@@ -223,7 +223,14 @@ func runStandaloneWindowProgramFromArgs(data []byte, title, sourceName, sourcePa
 		showMessageWindow(title, fmt.Sprintf("Bindを登録できません: %v", err))
 		return
 	}
-	runID := session.startWithWindowSource(string(data), sourceName, sourcePath, true, progArgs, nil, session.window, "")
+	runID := session.start(runRequest{
+		code:       string(data),
+		filename:   sourceName,
+		sourcePath: sourcePath,
+		windowMode: true,
+		args:       progArgs,
+		windows:    session.window,
+	})
 	page.SetHTML(bundledAsyncProgramPage(runID))
 	if err := tw.Navigate("/"); err != nil {
 		tw.Close()

@@ -19,12 +19,26 @@ import (
 // 振る舞いの検証は guiSession 側で行う。
 func startNakoFileForTest(session *guiSession, initialWorkingDir, code, filePath string, windowMode bool) uint64 {
 	runFile, workDir := nakoRunLocation(filePath, initialWorkingDir)
-	return session.startWithWindowSource(code, runFile, editorSourcePath(filePath), windowMode, nil, nil, newVirtualWindowController(), workDir)
+	return session.start(runRequest{
+		code:       code,
+		filename:   runFile,
+		sourcePath: editorSourcePath(filePath),
+		windowMode: windowMode,
+		windows:    newVirtualWindowController(),
+		workDir:    workDir,
+	})
 }
 
 func runNakoFileForTest(session *guiSession, initialWorkingDir, code, filePath string, windowMode bool) RunResult {
 	runFile, workDir := nakoRunLocation(filePath, initialWorkingDir)
-	return session.runWithWindowSource(code, runFile, editorSourcePath(filePath), windowMode, nil, nil, newVirtualWindowController(), workDir)
+	return session.run(runRequest{
+		code:       code,
+		filename:   runFile,
+		sourcePath: editorSourcePath(filePath),
+		windowMode: windowMode,
+		windows:    newVirtualWindowController(),
+		workDir:    workDir,
+	})
 }
 
 // samePath はシンボリックリンク（macOSの/private/tmpなど）を解決して比べる。

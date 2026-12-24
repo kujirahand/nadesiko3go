@@ -21,7 +21,7 @@ func TestGUIRerunReleasesForgottenSQLiteConnections(t *testing.T) {
 		return n
 	}
 	// 最初の1回で画面まわりの常駐goroutineを立ち上げてから数える。
-	first := session.run("「:memory:」をSQLITE3開く", "gui.nako3", false, nil, nil)
+	first := session.run(runRequest{code: "「:memory:」をSQLITE3開く", filename: "gui.nako3"})
 	if !first.OK {
 		t.Fatalf("初回実行 = %#v", first)
 	}
@@ -39,7 +39,7 @@ func TestGUIRerunReleasesForgottenSQLiteConnections(t *testing.T) {
 	}
 	base := count()
 	for i := 0; i < 30; i++ {
-		result := session.run("「:memory:」をSQLITE3開く", "gui.nako3", false, nil, nil)
+		result := session.run(runRequest{code: "「:memory:」をSQLITE3開く", filename: "gui.nako3"})
 		if !result.OK {
 			t.Fatalf("再実行 %d = %#v", i, result)
 		}

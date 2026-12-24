@@ -29,12 +29,12 @@ func TestWindowCommandsRunThroughVM(t *testing.T) {
 		State: "最大化", Title: "見本", Resizable: true,
 	}}
 	session := &guiSession{window: controller}
-	result := session.run(`
+	result := session.run(runRequest{code: `
 設定＝{"サイズ":[640,480],"位置":"中央","状態":"最大化"}
 設定で母艦のウィンドウ変更。
 情報＝母艦のウィンドウ取得。
 情報["状態"]を表示。
-`, "window.nako3", false, nil, nil)
+`, filename: "window.nako3"})
 	if !result.OK {
 		t.Fatalf("ウィンドウ命令を実行できません: %s", result.Error)
 	}
