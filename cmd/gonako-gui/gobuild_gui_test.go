@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -85,13 +86,26 @@ func TestBuildWithGoMissingTools(t *testing.T) {
 // GUI用にだけ加わること、元の一覧が書き換わらないことを確かめる。
 func TestPluginsForGoBuild(t *testing.T) {
 	before := append([]string(nil), goBuildPlugins...)
+	want := []string{"nodelib", "csvlib", "mathlib", "sqlitelib", "officelib", "pdflib", "imagelib"}
+	if !slices.Equal(before, want) {
+		t.Fatalf("Goビルドの既定プラグイン = %v, want %v", before, want)
+	}
 	console := pluginsForGoBuild(false)
+	if !slices.Equal(console, want) {
+		t.Fatalf("コンソール用プラグイン = %v, want %v", console, want)
+	}
 	for _, name := range console {
 		if name == "guilib" {
 			t.Fatal("コンソール用に guilib が入っている")
 		}
 	}
 	gui := pluginsForGoBuild(true)
+	wantGUI := append(append([]string(nil), want...), "guilib")
+	if !slices.Equal(gui, wantGUI) {
+		t.Fatalf("GUI用プラグイン = %v, want %v", gui, wantGUI)
+	}
+	console[0] = "changed"
+	gui[0] = "changed"
 	found := false
 	for _, name := range gui {
 		if name == "guilib" {
