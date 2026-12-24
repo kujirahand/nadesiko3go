@@ -1,6 +1,8 @@
 package parser
 
 import (
+	"fmt"
+
 	"github.com/kujirahand/nadesiko3go/internal/ast"
 	"github.com/kujirahand/nadesiko3go/internal/lexer"
 )
@@ -423,4 +425,142 @@ func normalizeArrayAssignmentTarget(n *ast.Node) *ast.Node {
 	}
 	r.Index = append(r.Index, n.Index[1:]...)
 	return r
+}
+
+// --- 代入文と増減 ---
+
+// yDainyu reads 『(変数名)に(値)を代入』.
+func (p *Parser) yDainyu() *ast.Node {
+	m := p.peekSourceMap(nil)
+	dainyu := p.get() // 代入
+	if dainyu == nil {
+		return nil
+	}
+	value := p.popStack([]string{"を"})
+	if value == nil {
+		value = &ast.Node{Type: ast.Word, Value: "それ", Josi: "を", SourceMap: m}
+	}
+	word := p.popStack([]string{"へ", "に"})
+	// 『(A@0)@1に値を代入』のような括弧付きの配列要素も代入先にする (本家 #2583)
+	if t := normalizeArrayAssignmentTarget(word); t != nil {
+		word = t
+	}
+	if word == nil || (word.Type != ast.Word && word.Type != ast.Func && word.Type != ast.RefArray) {
+		p.failToken("代入文で代入先の変数が見当たりません。『(変数名)に(値)を代入』のように使います。", dainyu)
+	}
+	if word.Type == ast.Func {
+		p.failToken("関数『"+word.Name+"』に代入できません。『(変数名)に(値)を代入』のように使います。", dainyu)
+	}
+	target := p.getAssignmentVarName(word)
+	end := p.peekSourceMap(nil)
+	if target.Type == ast.RefArray { // 配列への代入
+		return &ast.Node{
+			Type: ast.LetArray, Name: target.Name,
+			Blocks:    append([]*ast.Node{value}, target.Index...),
+			Index:     target.Index,
+			CheckInit: p.flagCheckArrayInit,
+			SourceMap: m, End: &end,
+		}
+	}
+	return &ast.Node{
+		Type: ast.Let, Name: target.StringValue(), Blocks: []*ast.Node{value},
+		SourceMap: m, End: &end,
+	}
+}
+
+// ySadameru reads 『(定数名)を(値)に定める』.
+func (p *Parser) ySadameru() *ast.Node {
+	m := p.peekSourceMap(nil)
+	sadameru := p.get() // 定める
+	if sadameru == nil {
+		return nil
+	}
+	end0 := p.peekSourceMap(nil)
+	word := p.popStack([]string{"を"})
+	if word == nil {
+		word = &ast.Node{Type: ast.Word, Value: "それ", Josi: "を", SourceMap: m, End: &end0}
+	}
+	if word.Type != ast.Word && word.Type != ast.Func && word.Type != ast.RefArray {
+		p.failToken("『定める』文で定数が見当たりません。『(定数名)を(値)に定める』のように使います。", sadameru)
+	}
+	value := p.popStack([]string{"へ", "に", "と"})
+	if value == nil {
+		value = p.yNop()
+	}
+	isExport := p.readVarAttribute(p.isExportDefault, "変数")
+	name := p.createVar(word.NameToken, word.StringValue(), true, isExport)
+	end := p.peekSourceMap(nil)
+	return &ast.Node{
+		Type: ast.DefLocalVar, Name: name, VarType: "定数", IsExport: isExport,
+		Blocks: []*ast.Node{value}, SourceMap: m, End: &end,
+	}
+}
+
+// readVarAttribute reads an optional 『{公開}』 attribute after a declaration.
+func (p *Parser) readVarAttribute(def bool, label string) bool {
+	if !p.check2([][]lexer.TokenType{{"{"}, {lexer.TypeWord}, {"}"}}) {
+		return def
+	}
+	p.get() // skip '{'
+	attrNode := p.get()
+	p.get() // skip '}'
+	switch attrNode.StringValue() {
+	case "公開", "エクスポート":
+		return true
+	case "非公開":
+		return false
+	}
+	p.Warnings = append(p.Warnings,
+		fmt.Sprintf("不明な%s属性『%s』が指定されています。", label, attrNode.StringValue()))
+	return def
+}
+
+// yIncDec reads 『(変数)を(値)だけ増やす』 and its 減らす counterpart.
+func (p *Parser) yIncDec() *ast.Node {
+	m := p.peekSourceMap(nil)
+	action := p.get() // (増|減)
+	if action == nil {
+		return nil
+	}
+
+	// 『Nずつ増やして繰り返す』文か？
+	if p.check("繰返") {
+		end := p.peekSourceMap(nil)
+		p.pushStack(&ast.Node{
+			Type: ast.Word, Value: action.Value, Josi: action.Josi, SourceMap: m, End: &end,
+		})
+		return p.yFor()
+	}
+
+	word := p.popStack([]string{"を"})
+	if t := normalizeArrayAssignmentTarget(word); t != nil {
+		word = t
+	}
+	if word == nil || (word.Type != ast.Word && word.Type != ast.RefArray && word.Type != ast.RefProp) {
+		p.failToken(fmt.Sprintf(
+			"『%s』文で定数が見当たりません。『(変数名)を(値)だけ%s』のように使います。",
+			action.Type, action.Type), action)
+	}
+	value := p.popStack([]string{"だけ", ""})
+	if value == nil {
+		end := p.peekSourceMap(nil)
+		value = &ast.Node{Type: ast.Number, Value: 1.0, Josi: "だけ", SourceMap: m, End: &end}
+	}
+	if action.StringValue() == "減" { // 減らすなら-1をかける
+		minusOne := &ast.Node{Type: ast.Number, Value: -1.0, SourceMap: ast.SourceMap{Line: action.Line}}
+		value = &ast.Node{Type: ast.Op, Operator: "*", Blocks: []*ast.Node{value, minusOne}, SourceMap: m}
+	}
+
+	target := p.getAssignmentVarName(word)
+	// 単なる変数なら名前は Value に、添字付きなら Name に入っている
+	name := target.Name
+	if name == "" {
+		name = target.StringValue()
+	}
+	end := p.peekSourceMap(nil)
+	return &ast.Node{
+		Type: ast.Inc, Name: name, NameToken: target.NameToken,
+		Index: target.Index, Blocks: []*ast.Node{value}, Josi: action.Josi,
+		SourceMap: m, End: &end,
+	}
 }

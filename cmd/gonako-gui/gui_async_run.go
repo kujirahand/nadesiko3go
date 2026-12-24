@@ -51,8 +51,7 @@ type AsyncRunStatus struct {
 //
 // err は「待機が外から打ち切られた」ことを表す。利用者がダイアログの
 // 「キャンセル」を押した場合は accepted=false, err=nil なので区別できる。
-// err を使うのはwnako3の命令ブリッジ（bridge.go）だけで、guiSession 側は
-// cancel チャネルで打ち切りを運ぶ（→ guiAsyncRun.showDialog）。
+// guiSession と wnako3 の命令ブリッジ（bridge.go）で共通の決着を使う。
 type dialogAnswer struct {
 	text     string
 	accepted bool
@@ -64,7 +63,6 @@ type guiAsyncRun struct {
 	nextDialogID uint64
 	dialog       *DialogRequest
 	answer       chan dialogAnswer
-	dialogCancel chan struct{}
 	done         bool
 	result       RunResult
 
@@ -129,11 +127,11 @@ func (r *guiAsyncRun) dialogHandler(host *guiHost) func(string, string) (string,
 // 本番の実行は reserveRun が必ず session と予約時の dialogEpoch を
 // セットする。nil のときは世代を見ずに登録する（テストが打ち切りと応答の
 // 競合をセッション無しで見るため）。本番経路はこの分岐に頼らない。
-func (r *guiAsyncRun) registerDialog(request *DialogRequest, answer chan dialogAnswer, cancel chan struct{}) error {
+func (r *guiAsyncRun) registerDialog(request *DialogRequest, answer chan dialogAnswer) error {
 	s := r.session
 	if s == nil {
 		r.mu.Lock()
-		r.dialog, r.answer, r.dialogCancel = request, answer, cancel
+		r.dialog, r.answer = request, answer
 		r.mu.Unlock()
 		return nil
 	}
@@ -144,16 +142,15 @@ func (r *guiAsyncRun) registerDialog(request *DialogRequest, answer chan dialogA
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.dialog, r.answer, r.dialogCancel = request, answer, cancel
+	r.dialog, r.answer = request, answer
 	return nil
 }
 
 // showDialog は画面にダイアログを出し、応答を待つ。
 //
 // 応答は resolve が、打ち切りは cancelDialog が運ぶ。どちらも r.mu を
-// 握って登録の有無を確かめてから決着させるので、両者が同時に来ても
-// 「応答が届く」「打ち切られる」のどちらか一方に必ず定まり、チャネル送信で
-// ブロックしたり閉じたチャネルへ送ったりしない。
+// 握って登録の解除と決着の送信を行う。両者が同時に来ても登録を外した者だけが
+// 容量1のチャネルへ送るので、二重送信もブロックも起きない。
 //
 // 打ち切り・タイムアウトは accepted=false, err=nil ではなく、必ず非nilの
 // エラーを返す。利用者のキャンセル操作と区別するため。
@@ -164,8 +161,7 @@ func (r *guiAsyncRun) showDialog(kind, message string) (string, bool, error) {
 	r.mu.Unlock()
 
 	answer := make(chan dialogAnswer, 1)
-	cancel := make(chan struct{})
-	if err := r.registerDialog(request, answer, cancel); err != nil {
+	if err := r.registerDialog(request, answer); err != nil {
 		return "", false, err
 	}
 
@@ -173,20 +169,13 @@ func (r *guiAsyncRun) showDialog(kind, message string) (string, bool, error) {
 	defer timer.Stop()
 	select {
 	case response := <-answer:
-		return response.text, response.accepted, nil
-	case <-cancel:
-		return "", false, errDialogCanceled
+		return dialogAnswerOutcome(response)
 	case <-timer.C:
-		if r.abandonDialog(request.ID, answer) {
-			return "", false, fmt.Errorf("ダイアログの応答がありません（%v以内に応答がなく、ページの移動などで打ち切られた可能性があります）", guiDialogTimeout)
+		if response, ok := r.abandonDialog(request.ID, answer); ok {
+			// タイムアウトと同時に応答・打ち切りが決まっていた。決まった側を優先する。
+			return dialogAnswerOutcome(response)
 		}
-		// タイムアウトと同時に応答・打ち切りが決まっていた。決まった側を優先する。
-		select {
-		case response := <-answer:
-			return response.text, response.accepted, nil
-		case <-cancel:
-			return "", false, errDialogCanceled
-		}
+		return "", false, fmt.Errorf("ダイアログの応答がありません（%v以内に応答がなく、ページの移動などで打ち切られた可能性があります）", guiDialogTimeout)
 	}
 }
 
@@ -194,55 +183,49 @@ func (r *guiAsyncRun) showDialog(kind, message string) (string, bool, error) {
 // 該当する待機がなければ（打ち切り後・二重応答など）false を返す。
 func (r *guiAsyncRun) resolve(dialogID uint64, text string, accepted bool) bool {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.dialog == nil || r.dialog.ID != dialogID || r.answer == nil {
-		r.mu.Unlock()
 		return false
 	}
-	answer := r.answer
-	r.dialog = nil
-	r.answer = nil
-	r.dialogCancel = nil
-	r.mu.Unlock()
-	// チャネルは容量1で、登録を外した者だけが送るので、送信がブロックすることはない。
-	select {
-	case answer <- dialogAnswer{text: text, accepted: accepted}:
-		return true
-	default:
-		return false
-	}
+	r.settleDialogLocked(dialogAnswer{text: text, accepted: accepted})
+	return true
 }
 
 // cancelDialog は待機中のダイアログを打ち切る。待機がなければ false。
-//
-// 登録の解除と cancel チャネルの close を r.mu を握ったまま行うので、
-// resolve と競合しても二重に close したり、close 済みチャネルへ送ったりしない。
 func (r *guiAsyncRun) cancelDialog() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.dialog == nil || r.dialogCancel == nil {
+	if r.dialog == nil || r.answer == nil {
 		return false
 	}
-	close(r.dialogCancel)
-	r.dialog = nil
-	r.answer = nil
-	r.dialogCancel = nil
+	r.settleDialogLocked(dialogAnswer{err: errDialogCanceled})
 	return true
 }
 
-// abandonDialog はタイムアウトした showDialog が、まだ自分が待っていることを
-// 確かめて登録を外す。外せたら true（＝タイムアウトで打ち切る）。既に
-// resolve か cancelDialog が決着させていれば false を返し、呼び出し側が
-// その結果を受け取る。
-func (r *guiAsyncRun) abandonDialog(dialogID uint64, answer chan dialogAnswer) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.dialog == nil || r.dialog.ID != dialogID || r.answer != answer {
-		return false
-	}
+// settleDialogLocked は r.mu の下で登録を解除して決着を送る。
+// 登録が無くなった時点で、決着も送信済みであることを他の処理に保証する。
+// チャネルは容量1で、登録を外した者だけが送るのでブロックしない。
+func (r *guiAsyncRun) settleDialogLocked(response dialogAnswer) {
+	answer := r.answer
 	r.dialog = nil
 	r.answer = nil
-	r.dialogCancel = nil
-	return true
+	answer <- response
+}
+
+// abandonDialog はタイムアウトした showDialog が、まだ自分が待っていることを
+// 確かめて登録を外す。外せたらタイムアウトとして false を返す。
+// 既に resolve か cancelDialog が決着させていれば、その結果を受け取って返す。
+// resolve/cancelDialog は r.mu の下で送信するので、結果は必ず送信済みである。
+// 戻り値の意味は commandBridge.abandonDialog と同じ。
+func (r *guiAsyncRun) abandonDialog(dialogID uint64, answer chan dialogAnswer) (dialogAnswer, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.dialog != nil && r.dialog.ID == dialogID && r.answer == answer {
+		r.dialog = nil
+		r.answer = nil
+		return dialogAnswer{}, false
+	}
+	return <-answer, true
 }
 
 func (r *guiAsyncRun) finish(result RunResult) {

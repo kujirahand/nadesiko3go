@@ -18,7 +18,6 @@ import (
 
 	"golang.design/x/clipboard"
 
-	"github.com/kujirahand/nadesiko3go/cmd/gonako-gui/internal/runcwd"
 	"github.com/kujirahand/nadesiko3go/internal/commanddoc"
 	"github.com/kujirahand/nadesiko3go/internal/csvlib"
 	"github.com/kujirahand/nadesiko3go/internal/deskutil"
@@ -28,7 +27,6 @@ import (
 	"github.com/kujirahand/nadesiko3go/internal/mathlib"
 	"github.com/kujirahand/nadesiko3go/internal/nodelib"
 	"github.com/kujirahand/nadesiko3go/internal/officelib"
-	"github.com/kujirahand/nadesiko3go/internal/parser"
 	"github.com/kujirahand/nadesiko3go/internal/pdflib"
 	"github.com/kujirahand/nadesiko3go/internal/sqlitelib"
 	"github.com/kujirahand/nadesiko3go/internal/stdlib"
@@ -917,23 +915,6 @@ func main() {
 	// ウィンドウを閉じたら、保持していた実行と常駐VMを退役させる（#363）。
 	guiRuntime.close()
 	bridge.close()
-}
-
-// nakoRunLocation は実行するソース名と作業ディレクトリを決める。
-// 詳細は runcwd.NakoRunLocation を参照。
-func nakoRunLocation(filePath, initialWorkingDir string) (runFile, workDir string) {
-	return runcwd.NakoRunLocation(filePath, initialWorkingDir)
-}
-
-// editorSourcePath はエディタが実行するプログラムの、取り込み解決の起点を返す。
-// まだ保存していない（ファイルパスが空の）ときは parser.UnsavedSourcePath を返し、
-// フォルダを基準にする取り込みは先に保存するよう促すエラーにする（#542）。
-// 保存済みなら空文字を返し、実行するファイル自身を起点にする。
-func editorSourcePath(filePath string) string {
-	if filePath == "" {
-		return parser.UnsavedSourcePath
-	}
-	return ""
 }
 
 // bindPrivilegedBridge はエディタや独自HTML(-dir指定)の信頼できるUIへ

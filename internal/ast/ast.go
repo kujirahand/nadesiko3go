@@ -132,18 +132,6 @@ type Node struct {
 	Options map[string]bool
 }
 
-// NewNode builds a node of the given type at the position of tok.
-func NewNode(t NodeType, tok *lexer.Token) *Node {
-	n := &Node{Type: t}
-	if tok != nil {
-		n.SourceMap = SourceMap{
-			Line: tok.Line, Column: tok.Column, File: tok.File,
-			Offset: tok.Offset, Length: tok.Length,
-		}
-	}
-	return n
-}
-
 // StringValue returns Value as a string, or "" when it is not one.
 func (n *Node) StringValue() string {
 	if n == nil {

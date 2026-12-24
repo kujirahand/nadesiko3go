@@ -159,34 +159,8 @@ func (m *VM) CallFunc(fn *value.Func, args []value.Value) (result value.Value, e
 		defer m.enter()()
 		defer m.popInstructionBudget(m.pushInstructionBudget())
 	}
-	state := m.CallState()
-	defer func() {
-		if r := recover(); r != nil {
-			// 途中の入れ子の呼び出しは後始末をせずに抜けているので戻す (→ callClosure)
-			m.RestoreCallState(state)
-			if _, ok := r.(exitPanic); ok {
-				if top {
-					result, err = value.Undefined(), nil // 入口で終了を受け止める
-					return
-				}
-				panic(r) // 実行中の命令からの呼び出しは、終了を素通りさせる (#337)
-			}
-			if _, ok := r.(stopPanic); ok {
-				// CallFunc の開始時には停止要求を消さない。実行中に立てられた
-				// 要求を、入口が消してしまわないため。
-				if top {
-					result, err = value.Undefined(), ErrStopped
-					return
-				}
-				panic(r) // 停止も終了と同じく素通りさせる (#590)
-			}
-			np, ok := r.(nakoPanic)
-			if !ok {
-				panic(r)
-			}
-			result, err = value.Undefined(), np.err
-		}
-	}()
+	// 停止要求は入口でも消さない。実行中に立てられた要求を失わないため。
+	defer m.recoverCall(m.CallState(), !top, nil, &result, &err)
 	return m.callClosure(fn.ID, fn.Captured, args), nil
 }
 
@@ -255,28 +229,44 @@ func (m *VM) InvokeCommand(name string, args []value.Value) (result value.Value,
 		defer m.popInstructionBudget(m.pushInstructionBudget())
 	}
 	defer m.enter()()
-	state := m.CallState()
-	defer func() {
-		if r := recover(); r != nil {
-			// 途中の入れ子の呼び出しは後始末をせずに抜けているので戻す (→ callClosure)
-			m.RestoreCallState(state)
-			if _, ok := r.(exitPanic); ok {
-				result, err = value.Undefined(), nil // 終了は Host に記録済み (#337)
-				return
-			}
-			if _, ok := r.(stopPanic); ok {
-				result, err = value.Undefined(), ErrStopped
-				return
-			}
-			np, ok := r.(nakoPanic)
-			if !ok {
-				result, err = value.Undefined(), fmt.Errorf("命令『%s』の実行中にエラーが発生しました: %v", name, r)
-				return
-			}
-			result, err = value.Undefined(), np.err
-		}
-	}()
+	defer m.recoverCall(m.CallState(), false, &name, &result, &err)
 	return m.CallCommand(name, args)
+}
+
+// recoverCall は呼び出しの途中で抜けたフレームを復元し、各入口の規則に従って
+// panic を戻り値に変換する。recover を直接呼ぶため、この関数自身を defer する。
+// propagateControl は名前付き命令から呼ばれた CallFunc のように実行中のときだけ
+// true にし、終了・停止を上位の入口へ素通りさせる (#337/#590)。
+// commandName が nil の CallFunc では未知の panic も再送出し、InvokeCommand
+// では従来どおり命令名付きの error として返す。
+func (m *VM) recoverCall(state CallState, propagateControl bool, commandName *string, result *value.Value, err *error) {
+	r := recover()
+	if r == nil {
+		return
+	}
+	// 途中の入れ子の呼び出しは後始末をせずに抜けているので戻す (→ callClosure)。
+	m.RestoreCallState(state)
+	var callErr error
+	switch p := r.(type) {
+	case exitPanic:
+		if propagateControl {
+			panic(r)
+		}
+		// 終了は Host に記録済み。
+	case stopPanic:
+		if propagateControl {
+			panic(r)
+		}
+		callErr = ErrStopped
+	case nakoPanic:
+		callErr = p.err
+	default:
+		if commandName == nil {
+			panic(r)
+		}
+		callErr = fmt.Errorf("命令『%s』の実行中にエラーが発生しました: %v", *commandName, r)
+	}
+	*result, *err = value.Undefined(), callErr
 }
 
 func (m *VM) CommandState(name string) value.Value { return m.commandState[name] }

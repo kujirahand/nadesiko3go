@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -56,11 +57,13 @@ func init() {
 	}
 }
 
-// goBuildPlugins is what a console program built through this menu item can
-// call. It matches `gonako gengo` の既定値 と同じにしてある。guilib
-// （『ウィンドウ作成』）は含めない。GUIアプリとしてビルドするときだけ
-// pluginsForGoBuild が加える（cgo/WebViewとCコンパイラが要るため）。
-var goBuildPlugins = []string{"nodelib", "csvlib", "mathlib", "sqlitelib", "officelib", "pdflib", "imagelib"}
+// goBuildPlugins はエディタの「Go言語でビルド」の既定値。
+// 既存の挙動を維持するため、gengo の既定値から TOML/INI を除外する。
+// この差異の解消は命令の利用可否を変えるので、別途判断する（#606）。
+// guilib は GUI アプリとしてビルドするときだけ加える。
+var goBuildPlugins = slices.DeleteFunc(gogen.DefaultPlugins(), func(name string) bool {
+	return name == "tomllib" || name == "inilib"
+})
 
 // pluginsForGoBuild は、GUIアプリのときに guilib を加えた一覧を返す。
 // 元のスライスは変更しない。
