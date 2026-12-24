@@ -886,14 +886,37 @@ type EventStart struct {
 // ウィンドウごと固まってしまう。通常実行と同じポーリング経路に載せれば、
 // 画面はダイアログを見つけて resolveDialog を返せる。
 func (s *guiSession) startEvent(runID uint64, handle int, event string, payload guilib.EventPayload) EventStart {
-	// 実行中のイベントは、少しだけ待って取れなければ断る。無制限に待つと、
+	return s.startScreenWork(runID, "プログラムの実行中はイベントを処理できません。", func(exec *guiExecution) error {
+		return exec.screen.DispatchEvent(handle, event, withDroppedFiles(event, payload))
+	})
+}
+
+// startPump は保持している実行のタイマーを現在時刻まで進める (#528)。
+//
+// 本体が終わった後のVMは、誰もイベントループを回さないとタイマーが
+// 発火しない。画面側が一定間隔でこれを呼び、イベントと同じポーリング
+// 経路で結果 (画面操作・ダイアログ) を受け取る。実行ロックの扱いは
+// startEvent と同じで、取れなければエラーとして返し、画面側は次の
+// 間隔でまた呼ぶ。
+func (s *guiSession) startPump(runID uint64) EventStart {
+	return s.startScreenWork(runID, "プログラムの実行中はタイマーを進められません。", func(exec *guiExecution) error {
+		return exec.machine.RunDueTimers()
+	})
+}
+
+// startScreenWork は保持している実行 (runID) に対する画面側の仕事 work を
+// バックグラウンドで走らせ、画面がポーリングする非同期実行のidを返す。
+// startEvent と startPump の共通部分で、違うのは work の中身と、実行ロックが
+// 取れなかったときに返す文言 busyMsg だけ。
+func (s *guiSession) startScreenWork(runID uint64, busyMsg string, work func(exec *guiExecution) error) EventStart {
+	// 実行中の仕事は、少しだけ待って取れなければ断る。無制限に待つと、
 	// WebViewのバインド呼び出しはUIスレッド上で処理されるため、長く走る
 	// プログラムの間ウィンドウごと固まってしまう。画面部品は実行中にも
 	// 描かれるので、この経路は普通に踏まれる。
 	// 猶予を置くのは、実行終了(finish)からexecMu解放までの僅かな隙間で
 	// 押されたクリックを、実行中だと誤って断らないため。
 	if !s.lockExecWithin(dispatchLockGrace) {
-		return EventStart{Error: "プログラムの実行中はイベントを処理できません。"}
+		return EventStart{Error: busyMsg}
 	}
 	// 実行対象を見るのはロックを取った後。待っている間に別の実行が始まると
 	// 差し替わるので、先に見ておくと古いVMへイベントを送ってしまう。
@@ -907,7 +930,7 @@ func (s *guiSession) startEvent(runID uint64, handle int, event string, payload 
 	eventID, state := s.reserveRun(true)
 	state.isEvent = true
 
-	// execMu はイベントの実行が終わるまで握ったままにする。Goのミューテックスは
+	// execMu は仕事が終わるまで握ったままにする。Goのミューテックスは
 	// 所有者を見ないので、ロックした場所と解放する場所が違ってよい。
 	go func() {
 		defer s.execMu.Unlock()
@@ -920,8 +943,9 @@ func (s *guiSession) startEvent(runID uint64, handle int, event string, payload 
 				_ = os.Chdir(originalDir)
 			}
 		}()
-		// ダイアログの宛先を今回のイベントに向ける。プログラム本体の実行は
-		// すでに終わっており、そのままではもう誰も応答しない状態を待ってしまう。
+		// ダイアログの宛先を今回の仕事 (イベントやタイマーのポンプ) に向ける。
+		// プログラム本体の実行はすでに終わっており、そのままではもう誰も
+		// 応答しない状態を待ってしまう。
 		exec.host.dialog = state.dialogHandler(exec.host)
 
 		done := make(chan struct{})
@@ -931,64 +955,7 @@ func (s *guiSession) startEvent(runID uint64, handle int, event string, payload 
 			defer wg.Done()
 			streamPendingOutput(state, exec.host, exec.screen, done)
 		}()
-		err := exec.screen.DispatchEvent(handle, event, withDroppedFiles(event, payload))
-		close(done)
-		wg.Wait()
-
-		result := RunResult{OK: err == nil, RunID: runID}
-		if errors.Is(err, vm.ErrStopped) || s.takeUserStop(runID) {
-			result.Stopped = true
-		} else if err != nil {
-			result.Error = err.Error()
-		}
-		state.finish(result)
-	}()
-	return EventStart{RunID: eventID}
-}
-
-// startPump は保持している実行のタイマーを現在時刻まで進める (#528)。
-//
-// 本体が終わった後のVMは、誰もイベントループを回さないとタイマーが
-// 発火しない。画面側が一定間隔でこれを呼び、イベントと同じポーリング
-// 経路で結果 (画面操作・ダイアログ) を受け取る。実行ロックの扱いは
-// startEvent と同じで、取れなければエラーとして返し、画面側は次の
-// 間隔でまた呼ぶ。
-func (s *guiSession) startPump(runID uint64) EventStart {
-	if !s.lockExecWithin(dispatchLockGrace) {
-		return EventStart{Error: "プログラムの実行中はタイマーを進められません。"}
-	}
-	s.mu.Lock()
-	exec := s.active
-	s.mu.Unlock()
-	if exec == nil || exec.id != runID {
-		s.execMu.Unlock()
-		return EventStart{Error: "この画面は古い実行結果です。もう一度実行してください。"}
-	}
-	eventID, state := s.reserveRun(true)
-	state.isEvent = true
-
-	go func() {
-		defer s.execMu.Unlock()
-		originalDir, _ := os.Getwd()
-		if exec.workDir != "" {
-			_ = os.Chdir(exec.workDir)
-		}
-		defer func() {
-			if originalDir != "" {
-				_ = os.Chdir(originalDir)
-			}
-		}()
-		// ダイアログの宛先を今回のポンプに向ける (startEvent と同じ理由)。
-		exec.host.dialog = state.dialogHandler(exec.host)
-
-		done := make(chan struct{})
-		var wg sync.WaitGroup
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			streamPendingOutput(state, exec.host, exec.screen, done)
-		}()
-		err := exec.machine.RunDueTimers()
+		err := work(exec)
 		close(done)
 		wg.Wait()
 
