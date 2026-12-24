@@ -16,7 +16,7 @@ func mathImpls(m map[string]Impl) {
 	m["割余"] = binaryNumber(func(a, b value.Value) float64 { return value.FloatMod(value.ToNumber(a), value.ToNumber(b)) })
 	m["倍"] = binaryNumber(value.Mul)
 	m["掛"] = func(_ Context, a []value.Value) (value.Value, error) {
-		left, count := arg(a, 0), int(value.ToNumber(arg(a, 1)))
+		left, count := Arg(a, 0), int(value.ToNumber(Arg(a, 1)))
 		switch left.Kind() {
 		case value.KindString:
 			return value.String(strings.Repeat(value.ToString(left), max(count, 0))), nil
@@ -30,19 +30,19 @@ func mathImpls(m map[string]Impl) {
 			}
 			return value.ArrayValue(out), nil
 		default:
-			return value.Number(value.Mul(left, arg(a, 1))), nil
+			return value.Number(value.Mul(left, Arg(a, 1))), nil
 		}
 	}
 	m["偶数"] = func(_ Context, a []value.Value) (value.Value, error) {
-		return value.Bool(int64(value.ToNumber(arg(a, 0)))%2 == 0), nil
+		return value.Bool(int64(value.ToNumber(Arg(a, 0)))%2 == 0), nil
 	}
 	m["奇数"] = func(_ Context, a []value.Value) (value.Value, error) {
-		return value.Bool(int64(value.ToNumber(arg(a, 0)))%2 != 0), nil
+		return value.Bool(int64(value.ToNumber(Arg(a, 0)))%2 != 0), nil
 	}
 	// 『乱数』: 本家 plugin_system の契約どおり、数値Aなら 0..A-1 の整数、
 	// 配列 [最小,最大] ならその範囲 (両端含む) の整数を返す (#525)。
 	m["乱数"] = func(_ Context, a []value.Value) (value.Value, error) {
-		v := arg(a, 0)
+		v := Arg(a, 0)
 		if arr, ok := v.Array(); ok && arr.Len() >= 2 {
 			min := int64(value.ToNumber(arr.Get(0)))
 			max := int64(value.ToNumber(arr.Get(1)))
@@ -55,11 +55,11 @@ func mathImpls(m map[string]Impl) {
 		return value.Number(float64(rand.Int64N(n))), nil
 	}
 	m["二乗"] = func(_ Context, a []value.Value) (value.Value, error) {
-		n := value.ToNumber(arg(a, 0))
+		n := value.ToNumber(Arg(a, 0))
 		return value.Number(n * n), nil
 	}
 	m["べき乗"] = func(_ Context, a []value.Value) (value.Value, error) {
-		return value.Number(math.Pow(value.ToNumber(arg(a, 0)), value.ToNumber(arg(a, 1)))), nil
+		return value.Number(math.Pow(value.ToNumber(Arg(a, 0)), value.ToNumber(Arg(a, 1)))), nil
 	}
 	m["以上"] = compare(func(c int) bool { return c >= 0 })
 	m["以下"] = compare(func(c int) bool { return c <= 0 })
@@ -70,8 +70,8 @@ func mathImpls(m map[string]Impl) {
 	m["等無"] = equal(true)
 	m["不一致"] = matched(true)
 	m["範囲内"] = func(_ Context, a []value.Value) (value.Value, error) {
-		low, ok1 := value.Compare(arg(a, 1), arg(a, 0))
-		high, ok2 := value.Compare(arg(a, 0), arg(a, 2))
+		low, ok1 := value.Compare(Arg(a, 1), Arg(a, 0))
+		high, ok2 := value.Compare(Arg(a, 0), Arg(a, 2))
 		return value.Bool(ok1 && ok2 && low <= 0 && high <= 0), nil
 	}
 	m["合計"] = sumValues
@@ -81,32 +81,32 @@ func mathImpls(m map[string]Impl) {
 	m["MIN"] = extrema(false)
 	m["最小値"] = m["MIN"]
 	m["CLAMP"] = func(_ Context, a []value.Value) (value.Value, error) {
-		x, low, high := value.ToNumber(arg(a, 0)), value.ToNumber(arg(a, 1)), value.ToNumber(arg(a, 2))
+		x, low, high := value.ToNumber(Arg(a, 0)), value.ToNumber(Arg(a, 1)), value.ToNumber(Arg(a, 2))
 		return value.Number(math.Min(math.Max(x, low), high)), nil
 	}
 	m["論理OR"] = func(_ Context, a []value.Value) (value.Value, error) {
-		if value.ToBool(arg(a, 0)) {
-			return arg(a, 0), nil
+		if value.ToBool(Arg(a, 0)) {
+			return Arg(a, 0), nil
 		}
-		return arg(a, 1), nil
+		return Arg(a, 1), nil
 	}
 	m["論理AND"] = func(_ Context, a []value.Value) (value.Value, error) {
-		if !value.ToBool(arg(a, 0)) {
-			return arg(a, 0), nil
+		if !value.ToBool(Arg(a, 0)) {
+			return Arg(a, 0), nil
 		}
-		return arg(a, 1), nil
+		return Arg(a, 1), nil
 	}
 	m["論理NOT"] = func(_ Context, a []value.Value) (value.Value, error) {
-		return value.Bool(!value.ToBool(arg(a, 0))), nil
+		return value.Bool(!value.ToBool(Arg(a, 0))), nil
 	}
 	m["NOT"] = func(_ Context, a []value.Value) (value.Value, error) {
-		return value.Number(float64(^value.ToInt32(arg(a, 0)))), nil
+		return value.Number(float64(^value.ToInt32(Arg(a, 0)))), nil
 	}
 	m["SHIFT_L"] = signedShift(func(v int32, n uint) int32 { return v << n })
 	m["SHIFT_R"] = signedShift(func(v int32, n uint) int32 { return v >> n })
 	m["SHIFT_UR"] = func(_ Context, a []value.Value) (value.Value, error) {
-		v := uint32(value.ToInt32(arg(a, 0)))
-		n := uint(value.ToInt32(arg(a, 1))) & 31
+		v := uint32(value.ToInt32(Arg(a, 0)))
+		n := uint(value.ToInt32(Arg(a, 1))) & 31
 		return value.Number(float64(v >> n)), nil
 	}
 }
@@ -127,7 +127,7 @@ func randInclusive(min, max int64) int64 {
 
 func compare(test func(int) bool) Impl {
 	return func(_ Context, a []value.Value) (value.Value, error) {
-		c, ok := value.Compare(arg(a, 0), arg(a, 1))
+		c, ok := value.Compare(Arg(a, 0), Arg(a, 1))
 		return value.Bool(ok && test(c)), nil
 	}
 }
@@ -137,7 +137,7 @@ func compare(test func(int) bool) Impl {
 // 内容まで比べるのは『一致』『不一致』の役割で、ここへ混ぜない。
 func equal(negate bool) Impl {
 	return func(_ Context, a []value.Value) (value.Value, error) {
-		eq := value.StrictEquals(arg(a, 0), arg(a, 1))
+		eq := value.StrictEquals(Arg(a, 0), Arg(a, 1))
 		return value.Bool(eq != negate), nil
 	}
 }
@@ -147,7 +147,7 @@ func equal(negate bool) Impl {
 // それ以外は厳密比較にする。
 func matched(negate bool) Impl {
 	return func(_ Context, a []value.Value) (value.Value, error) {
-		eq, err := matchEquals(arg(a, 0), arg(a, 1))
+		eq, err := matchEquals(Arg(a, 0), Arg(a, 1))
 		if err != nil {
 			return value.Undefined(), err
 		}
@@ -219,8 +219,8 @@ func extrema(maximum bool) Impl {
 
 func signedShift(op func(int32, uint) int32) Impl {
 	return func(_ Context, a []value.Value) (value.Value, error) {
-		v := value.ToInt32(arg(a, 0))
-		n := uint(value.ToInt32(arg(a, 1))) & 31
+		v := value.ToInt32(Arg(a, 0))
+		n := uint(value.ToInt32(Arg(a, 1))) & 31
 		return value.Number(float64(op(v, n))), nil
 	}
 }

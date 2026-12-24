@@ -130,15 +130,8 @@ func (p *Plugin) commands() map[string]command {
 	}
 }
 
-func arg(args []value.Value, i int) value.Value {
-	if i < 0 || i >= len(args) {
-		return value.Undefined()
-	}
-	return args[i]
-}
-
 func (p *Plugin) create(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	size, err := ints(arg(args, 0), 2, "画像サイズ")
+	size, err := ints(stdlib.Arg(args, 0), 2, "画像サイズ")
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -149,7 +142,7 @@ func (p *Plugin) create(_ stdlib.Context, args []value.Value) (value.Value, erro
 }
 
 func (p *Plugin) open(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	filename := value.ToString(arg(args, 0))
+	filename := value.ToString(stdlib.Arg(args, 0))
 	f, err := os.Open(filename)
 	if err != nil {
 		return value.Undefined(), fmt.Errorf("画像『%s』を開けません: %w", filename, err)
@@ -186,7 +179,7 @@ func (p *Plugin) CanvasImage(id int64) (image.Image, string, string, bool) {
 }
 
 func (p *Plugin) selectImage(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	id := int64(value.ToNumber(arg(args, 0)))
+	id := int64(value.ToNumber(stdlib.Arg(args, 0)))
 	if p.images[id] == nil {
 		return value.Undefined(), errors.New("画像切替で指定された画像は開かれていません。")
 	}
@@ -199,7 +192,7 @@ func (p *Plugin) save(_ stdlib.Context, args []value.Value) (value.Value, error)
 	if err != nil {
 		return value.Undefined(), err
 	}
-	filename := value.ToString(arg(args, 0))
+	filename := value.ToString(stdlib.Arg(args, 0))
 	encode := imageEncoderForExt(strings.ToLower(filepath.Ext(filename)))
 	if encode == nil {
 		return value.Undefined(), errors.New("画像保存はPNG、JPEG、GIF形式に対応しています。")
@@ -242,7 +235,7 @@ func (p *Plugin) fill(_ stdlib.Context, args []value.Value) (value.Value, error)
 	if err != nil {
 		return value.Undefined(), err
 	}
-	col, err := parseColor(value.ToString(arg(args, 0)))
+	col, err := parseColor(value.ToString(stdlib.Arg(args, 0)))
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -256,11 +249,11 @@ func (p *Plugin) setPixel(_ stdlib.Context, args []value.Value) (value.Value, er
 	if err != nil {
 		return value.Undefined(), err
 	}
-	pos, err := ints(arg(args, 0), 2, "画像点設定の座標")
+	pos, err := ints(stdlib.Arg(args, 0), 2, "画像点設定の座標")
 	if err != nil {
 		return value.Undefined(), err
 	}
-	col, err := parseColor(value.ToString(arg(args, 1)))
+	col, err := parseColor(value.ToString(stdlib.Arg(args, 1)))
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -274,7 +267,7 @@ func (p *Plugin) getPixel(_ stdlib.Context, args []value.Value) (value.Value, er
 	if err != nil {
 		return value.Undefined(), err
 	}
-	pos, err := ints(arg(args, 0), 2, "画像点取得の座標")
+	pos, err := ints(stdlib.Arg(args, 0), 2, "画像点取得の座標")
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -290,11 +283,11 @@ func (p *Plugin) line(_ stdlib.Context, args []value.Value) (value.Value, error)
 	if err != nil {
 		return value.Undefined(), err
 	}
-	points, err := ints(arg(args, 0), 4, "画像線描画の座標")
+	points, err := ints(stdlib.Arg(args, 0), 4, "画像線描画の座標")
 	if err != nil {
 		return value.Undefined(), err
 	}
-	col, err := parseColor(value.ToString(arg(args, 1)))
+	col, err := parseColor(value.ToString(stdlib.Arg(args, 1)))
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -308,11 +301,11 @@ func (p *Plugin) rect(_ stdlib.Context, args []value.Value) (value.Value, error)
 	if err != nil {
 		return value.Undefined(), err
 	}
-	r, err := ints(arg(args, 0), 4, "画像矩形描画の領域")
+	r, err := ints(stdlib.Arg(args, 0), 4, "画像矩形描画の領域")
 	if err != nil {
 		return value.Undefined(), err
 	}
-	col, err := parseColor(value.ToString(arg(args, 1)))
+	col, err := parseColor(value.ToString(stdlib.Arg(args, 1)))
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -326,14 +319,14 @@ func (p *Plugin) circle(_ stdlib.Context, args []value.Value) (value.Value, erro
 	if err != nil {
 		return value.Undefined(), err
 	}
-	v, err := ints(arg(args, 0), 3, "画像円描画の座標")
+	v, err := ints(stdlib.Arg(args, 0), 3, "画像円描画の座標")
 	if err != nil {
 		return value.Undefined(), err
 	}
 	if v[2] < 0 {
 		return value.Undefined(), errors.New("画像円描画の半径は0以上で指定してください。")
 	}
-	col, err := parseColor(value.ToString(arg(args, 1)))
+	col, err := parseColor(value.ToString(stdlib.Arg(args, 1)))
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -356,7 +349,7 @@ func (p *Plugin) text(_ stdlib.Context, args []value.Value) (value.Value, error)
 	if err != nil {
 		return value.Undefined(), err
 	}
-	opts, ok := arg(args, 1).Array()
+	opts, ok := stdlib.Arg(args, 1).Array()
 	if !ok || opts.Len() < 2 {
 		return value.Undefined(), errors.New("画像文字描画の設定は[x,y,size,色,フォントファイル]で指定してください。")
 	}
@@ -396,7 +389,7 @@ func (p *Plugin) text(_ stdlib.Context, args []value.Value) (value.Value, error)
 		defer closeFace()
 	}
 	drawer := &font.Drawer{Dst: c.img, Src: image.NewUniform(col), Face: face, Dot: fixed.P(x, y)}
-	drawer.DrawString(value.ToString(arg(args, 0)))
+	drawer.DrawString(value.ToString(stdlib.Arg(args, 0)))
 	c.revision++
 	return value.Undefined(), nil
 }
@@ -406,7 +399,7 @@ func (p *Plugin) resize(_ stdlib.Context, args []value.Value) (value.Value, erro
 	if err != nil {
 		return value.Undefined(), err
 	}
-	size, err := ints(arg(args, 0), 2, "画像リサイズのサイズ")
+	size, err := ints(stdlib.Arg(args, 0), 2, "画像リサイズのサイズ")
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -435,11 +428,11 @@ func (p *Plugin) replaceColor(_ stdlib.Context, args []value.Value) (value.Value
 	if len(args) < 2 {
 		return value.Undefined(), errors.New("画像色置換には置換元の色と置換先の色を指定してください。")
 	}
-	from, err := parseColor(value.ToString(arg(args, 0)))
+	from, err := parseColor(value.ToString(stdlib.Arg(args, 0)))
 	if err != nil {
 		return value.Undefined(), err
 	}
-	to, err := parseColor(value.ToString(arg(args, 1)))
+	to, err := parseColor(value.ToString(stdlib.Arg(args, 1)))
 	if err != nil {
 		return value.Undefined(), err
 	}

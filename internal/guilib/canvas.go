@@ -24,14 +24,14 @@ type CanvasDrawing struct {
 
 func (p *Plugin) canvasDraw(name, action string, count int) stdlib.Impl {
 	return func(_ stdlib.Context, args []value.Value) (value.Value, error) {
-		h, err := handleValue(arg(args, 0))
+		h, err := handleValue(stdlib.Arg(args, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}
 		drawing := &CanvasDrawing{Action: action}
 		switch action {
 		case "ellipse":
-			a, ok := arg(args, 1).Array()
+			a, ok := stdlib.Arg(args, 1).Array()
 			if !ok || a == nil || (a.Len() != 4 && a.Len() != 7 && a.Len() != 8) {
 				return value.Undefined(), fmt.Errorf("『%s』の座標は4、7、または8要素の配列にしてください。", name)
 			}
@@ -50,7 +50,7 @@ func (p *Plugin) canvasDraw(name, action string, count int) stdlib.Impl {
 				drawing.Counterclockwise = value.ToBool(a.Get(7))
 			}
 		case "polygon":
-			points, ok := arg(args, 1).Array()
+			points, ok := stdlib.Arg(args, 1).Array()
 			if !ok || points == nil || points.Len() < 3 {
 				return value.Undefined(), fmt.Errorf("『%s』には3点以上の座標配列を指定してください。", name)
 			}
@@ -64,7 +64,7 @@ func (p *Plugin) canvasDraw(name, action string, count int) stdlib.Impl {
 			}
 		default:
 			if count > 0 {
-				coords, _ := arg(args, 1).Array()
+				coords, _ := stdlib.Arg(args, 1).Array()
 				drawing.Coordinates, err = canvasExactNumbers(name, coords, count)
 				if err != nil {
 					return value.Undefined(), err
@@ -76,7 +76,7 @@ func (p *Plugin) canvasDraw(name, action string, count int) stdlib.Impl {
 				}
 			}
 			if action == "text" {
-				drawing.Text = value.ToString(arg(args, 2))
+				drawing.Text = value.ToString(stdlib.Arg(args, 2))
 			}
 		}
 
@@ -107,7 +107,7 @@ func (p *Plugin) canvasDraw(name, action string, count int) stdlib.Impl {
 // canvasSetStyle はキャンバスごとに描画の線設定と塗色を保持する。描画時の操作へ値を載せる。
 func (p *Plugin) canvasSetStyle(name, style string) stdlib.Impl {
 	return func(_ stdlib.Context, args []value.Value) (value.Value, error) {
-		h, err := handleValue(arg(args, 0))
+		h, err := handleValue(stdlib.Arg(args, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}
@@ -115,19 +115,19 @@ func (p *Plugin) canvasSetStyle(name, style string) stdlib.Impl {
 		var font string
 		if style == "width" {
 			var ok bool
-			size, ok = arg(args, 1).Number()
+			size, ok = stdlib.Arg(args, 1).Number()
 			if !ok || math.IsNaN(size) || math.IsInf(size, 0) || size <= 0 {
 				return value.Undefined(), fmt.Errorf("『%s』の線の太さには0より大きい有限の数値を指定してください。", name)
 			}
 		}
 		if style == "font" {
-			if n, ok := arg(args, 1).Number(); ok {
+			if n, ok := stdlib.Arg(args, 1).Number(); ok {
 				if n <= 0 || math.IsNaN(n) || math.IsInf(n, 0) {
 					return value.Undefined(), fmt.Errorf("『%s』の文字サイズは0より大きい有限の数値にしてください。", name)
 				}
 				font = fmt.Sprintf("%gpx sans-serif", n)
 			} else {
-				font, _ = arg(args, 1).String()
+				font, _ = stdlib.Arg(args, 1).String()
 				font = strings.TrimSpace(font)
 				if font == "" {
 					return value.Undefined(), fmt.Errorf("『%s』には文字サイズかCSSフォントを指定してください。", name)
@@ -149,9 +149,9 @@ func (p *Plugin) canvasSetStyle(name, style string) stdlib.Impl {
 		} else if style == "font" {
 			node.canvasFont = font
 		} else if style == "fill" {
-			node.fillColor = value.ToString(arg(args, 1))
+			node.fillColor = value.ToString(stdlib.Arg(args, 1))
 		} else {
-			node.strokeColor = value.ToString(arg(args, 1))
+			node.strokeColor = value.ToString(stdlib.Arg(args, 1))
 		}
 		return value.Undefined(), nil
 	}
@@ -203,12 +203,12 @@ func (a canvasMatrix) multiply(b canvasMatrix) canvasMatrix {
 
 func (p *Plugin) canvasSetTransform(name, action string) stdlib.Impl {
 	return func(_ stdlib.Context, args []value.Value) (value.Value, error) {
-		h, err := handleValue(arg(args, 0))
+		h, err := handleValue(stdlib.Arg(args, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}
 		next := identityCanvasMatrix
-		v := arg(args, 1)
+		v := stdlib.Arg(args, 1)
 		if action == "rotate" {
 			degrees, ok := v.Number()
 			if !ok || math.IsNaN(degrees) || math.IsInf(degrees, 0) {

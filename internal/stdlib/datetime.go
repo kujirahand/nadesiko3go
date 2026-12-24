@@ -58,7 +58,7 @@ func datetimeImpls(m map[string]Impl) {
 	m["UNIXTIME変換"] = unixTime
 	m["UNIX時間変換"] = unixTime
 	m["日時変換"] = func(ctx Context, a []value.Value) (value.Value, error) {
-		t := time.Unix(int64(value.ToNumber(arg(a, 0))), 0).In(ctx.Now().Location())
+		t := time.Unix(int64(value.ToNumber(Arg(a, 0))), 0).In(ctx.Now().Location())
 		return value.String(t.Format("2006/01/02 15:04:05")), nil
 	}
 	m["日時書式変換"] = formatDateTime
@@ -124,7 +124,7 @@ func parseDate(s string, loc *time.Location) (time.Time, error) {
 var dateFormatTokenRE = regexp.MustCompile(`YYYY|ccc|WWW|MMM|YY|MM|DD|HH|mm|ss|[MDHmsW]`)
 
 func formatDateTime(ctx Context, a []value.Value) (value.Value, error) {
-	source := arg(a, 0)
+	source := Arg(a, 0)
 	var t time.Time
 	if seconds, ok := source.Number(); ok {
 		whole, frac := math.Modf(seconds)

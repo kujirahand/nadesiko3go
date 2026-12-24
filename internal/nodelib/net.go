@@ -404,7 +404,7 @@ func netCommands(m map[string]command) {
 	m["POSTデータ生成"] = command{
 		josi: [][]string{{"の", "を"}},
 		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
-			v := argAt(a, 0)
+			v := stdlib.Arg(a, 0)
 			if d, ok := v.Dict(); ok {
 				return value.String(encodeDictAsFormData(d)), nil
 			}
@@ -474,7 +474,7 @@ func netCommands(m map[string]command) {
 		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			reqURL := str(a, 0)
 			var bodyStr string
-			v := argAt(a, 1)
+			v := stdlib.Arg(a, 1)
 			if d, ok := v.Dict(); ok {
 				bodyStr = encodeDictAsFormData(d)
 			} else {
@@ -497,7 +497,7 @@ func netCommands(m map[string]command) {
 		josi: [][]string{{"まで", "へ", "に"}, {"を", "の"}},
 		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			reqURL := str(a, 0)
-			v := argAt(a, 1)
+			v := stdlib.Arg(a, 1)
 			body, contentType, err := buildMultipartForm("POSTフォーム送信", v)
 			if err != nil {
 				return value.Undefined(), err
@@ -519,7 +519,7 @@ func netCommands(m map[string]command) {
 		josi:       [][]string{{"に", "へ", "と"}},
 		returnNone: true,
 		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
-			v := argAt(a, 0)
+			v := stdlib.Arg(a, 0)
 			ctx.SetSysVar("AJAXオプション", v)
 			// システム変数に記憶領域が無い場合に備えた控え（ajaxOptionValue のコメント参照）。
 			ctx.SetCommandState("__ajaxOptionCopy", v)
@@ -531,7 +531,7 @@ func netCommands(m map[string]command) {
 		josi:       [][]string{{"の"}},
 		returnNone: true,
 		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
-			cb := argAt(a, 0)
+			cb := stdlib.Arg(a, 0)
 			// 大域変数として宣言しているプログラムとの互換のためシステム変数にも書く。
 			ctx.SetSysVar("AJAX:ONERROR", cb)
 			// システム変数に記憶領域が無い場合に備えた控えと、設定直後の値の
@@ -543,7 +543,7 @@ func netCommands(m map[string]command) {
 	}
 
 	ajaxSendFn := func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
-		callbackVal := argAt(a, 0)
+		callbackVal := stdlib.Arg(a, 0)
 		reqURL := str(a, 1)
 		resp, err := doAjax(client, ajaxOptionValue(ctx), reqURL)
 		if err != nil {
@@ -569,10 +569,10 @@ func netCommands(m map[string]command) {
 		josi:       [][]string{{"の", "で"}, {"まで", "へ", "に"}, {"を", "の", "で"}},
 		returnNone: true,
 		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
-			callbackVal := argAt(a, 0)
+			callbackVal := stdlib.Arg(a, 0)
 			reqURL := str(a, 1)
 			var bodyStr string
-			v := argAt(a, 2)
+			v := stdlib.Arg(a, 2)
 			if d, ok := v.Dict(); ok {
 				bodyStr = encodeDictAsFormData(d)
 			} else {
@@ -600,9 +600,9 @@ func netCommands(m map[string]command) {
 		josi:       [][]string{{"の", "で"}, {"まで", "へ", "に"}, {"を", "の", "で"}},
 		returnNone: true,
 		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
-			callbackVal := argAt(a, 0)
+			callbackVal := stdlib.Arg(a, 0)
 			reqURL := str(a, 1)
-			v := argAt(a, 2)
+			v := stdlib.Arg(a, 2)
 			body, contentType, err := buildMultipartForm("POSTフォーム送信時", v)
 			// 引数不正など、送信前の組み立て失敗も失敗コールバックに渡す。
 			if err != nil {
@@ -659,7 +659,7 @@ func netCommands(m map[string]command) {
 		josi: [][]string{{"まで", "へ", "に", "の", "から", "を"}, {"を", "の", "で"}},
 		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			reqURL := str(a, 0)
-			v := argAt(a, 1)
+			v := stdlib.Arg(a, 1)
 			body, contentType, err := buildMultipartForm("POSTフォーム保障送信", v)
 			if err != nil {
 				return value.Undefined(), err

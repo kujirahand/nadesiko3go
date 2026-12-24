@@ -73,7 +73,7 @@ func commands() map[string]command {
 			if err := os.RemoveAll(str(a, 1)); err != nil {
 				return value.Undefined(), fileError("削除でき", str(a, 1), err)
 			}
-			if fn, ok := toFunc(ctx, argAt(a, 0)); ok {
+			if fn, ok := toFunc(ctx, stdlib.Arg(a, 0)); ok {
 				return ctx.CallFunc(fn, nil)
 			}
 			return value.Undefined(), nil
@@ -91,7 +91,7 @@ func commands() map[string]command {
 			if err := moveEntry(ctx, str(a, 1), str(a, 2), isOverwrite(ctx)); err != nil {
 				return value.Undefined(), err
 			}
-			if fn, ok := toFunc(ctx, argAt(a, 0)); ok {
+			if fn, ok := toFunc(ctx, stdlib.Arg(a, 0)); ok {
 				return ctx.CallFunc(fn, nil)
 			}
 			return value.Undefined(), nil
@@ -109,14 +109,14 @@ func commands() map[string]command {
 			if err := copyMergeWithProgress(str(a, 1), str(a, 2), isOverwrite(ctx), ctx); err != nil {
 				return value.Undefined(), err
 			}
-			if fn, ok := toFunc(ctx, argAt(a, 0)); ok {
+			if fn, ok := toFunc(ctx, stdlib.Arg(a, 0)); ok {
 				return ctx.CallFunc(fn, nil)
 			}
 			return value.Undefined(), nil
 		}}
 	m["ファイル処理時"] = command{josi: [][]string{{"を", "で", "の"}}, returnNone: true,
 		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
-			ctx.SetCommandState("__fileProcessCallback", argAt(a, 0))
+			ctx.SetCommandState("__fileProcessCallback", stdlib.Arg(a, 0))
 			ctx.SetCommandState("__fileProcessStop", value.Bool(false))
 			return value.Undefined(), nil
 		}}
@@ -212,7 +212,7 @@ func commands() map[string]command {
 		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			// 省略・空白・文字列以外が指定されたときはOSのテンポラリフォルダを使う
 			dir := ""
-			if a0 := argAt(a, 0); a0.Kind() == value.KindString {
+			if a0 := stdlib.Arg(a, 0); a0.Kind() == value.KindString {
 				dir = strings.TrimSpace(value.ToString(a0))
 			}
 			if dir == "" {
@@ -300,7 +300,7 @@ func readBinaryFile(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 }
 
 func writeFile(_ stdlib.Context, a []value.Value) (value.Value, error) {
-	data, err := fileData(argAt(a, 0))
+	data, err := fileData(stdlib.Arg(a, 0))
 	if err != nil {
 		return value.Undefined(), err
 	}

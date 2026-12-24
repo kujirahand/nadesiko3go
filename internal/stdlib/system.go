@@ -22,11 +22,11 @@ func implementations() map[string]Impl {
 
 	// --- 表示と出力 ---
 	m["表示"] = func(ctx Context, args []value.Value) (value.Value, error) {
-		ctx.Print(value.ToString(arg(args, 0)))
+		ctx.Print(value.ToString(Arg(args, 0)))
 		return value.Undefined(), nil
 	}
 	m["継続表示"] = func(ctx Context, args []value.Value) (value.Value, error) {
-		ctx.Write(value.ToString(arg(args, 0)))
+		ctx.Write(value.ToString(Arg(args, 0)))
 		return value.Undefined(), nil
 	}
 	m["連続表示"] = func(ctx Context, args []value.Value) (value.Value, error) {
@@ -41,7 +41,7 @@ func implementations() map[string]Impl {
 	}
 	m["ハテナ関数実行"] = m["表示"] // 『??』のエイリアス #1745
 	m["言"] = func(ctx Context, args []value.Value) (value.Value, error) {
-		message := value.ToString(arg(args, 0))
+		message := value.ToString(Arg(args, 0))
 		if dialogs, ok := ctx.(DialogContext); ok {
 			_, _, supported, err := dialogs.ShowDialog("alert", message)
 			if err != nil {
@@ -65,7 +65,7 @@ func implementations() map[string]Impl {
 			if !ok {
 				return value.Undefined(), errors.New("この実行環境では『" + name + "』は使えません。")
 			}
-			out, err := ec.RunDynamic(value.ToString(arg(args, 0)), keepEnv)
+			out, err := ec.RunDynamic(value.ToString(Arg(args, 0)), keepEnv)
 			if err != nil {
 				return value.Undefined(), err
 			}
@@ -80,7 +80,7 @@ func implementations() map[string]Impl {
 		return value.Undefined(), nil
 	}
 	m["__DEBUG_BP_WAIT"] = func(ctx Context, args []value.Value) (value.Value, error) {
-		line := arg(args, 0)
+		line := Arg(args, 0)
 		lineNum := value.ToNumber(line)
 		hit := false
 		if value.ToBool(ctx.SysVar("__DEBUG強制待機")) {
@@ -131,8 +131,8 @@ func implementations() map[string]Impl {
 	// --- 範囲オブジェクト (#1704) ---
 	m["範囲"] = func(_ Context, args []value.Value) (value.Value, error) {
 		d := value.NewDict()
-		d.Set("先頭", arg(args, 0))
-		d.Set("末尾", arg(args, 1))
+		d.Set("先頭", Arg(args, 0))
+		d.Set("末尾", Arg(args, 1))
 		return value.DictValue(d), nil
 	}
 	m["空配列"] = func(_ Context, _ []value.Value) (value.Value, error) {
@@ -146,48 +146,48 @@ func implementations() map[string]Impl {
 
 	// --- 型変換と判定 ---
 	m["整数変換"] = func(_ Context, args []value.Value) (value.Value, error) {
-		return value.Number(value.ParseInt(arg(args, 0))), nil
+		return value.Number(value.ParseInt(Arg(args, 0))), nil
 	}
 	m["実数変換"] = func(_ Context, args []value.Value) (value.Value, error) {
-		return value.Number(value.ParseFloat(arg(args, 0))), nil
+		return value.Number(value.ParseFloat(Arg(args, 0))), nil
 	}
 	m["文字列変換"] = func(_ Context, args []value.Value) (value.Value, error) {
-		return value.String(value.ToString(arg(args, 0))), nil
+		return value.String(value.ToString(Arg(args, 0))), nil
 	}
 	m["変数型確認"] = func(_ Context, args []value.Value) (value.Value, error) {
-		return value.String(value.TypeName(arg(args, 0))), nil
+		return value.String(value.TypeName(Arg(args, 0))), nil
 	}
 	m["真偽判定"] = func(_ Context, args []value.Value) (value.Value, error) {
 		// 真偽値ではなく『真』『偽』という文字列を返す
-		if value.ToBool(arg(args, 0)) {
+		if value.ToBool(Arg(args, 0)) {
 			return value.String("真"), nil
 		}
 		return value.String("偽"), nil
 	}
 	m["数列判定"] = func(_ Context, args []value.Value) (value.Value, error) {
-		return value.Bool(allDigitsRE.MatchString(value.ToString(arg(args, 0)))), nil
+		return value.Bool(allDigitsRE.MatchString(value.ToString(Arg(args, 0)))), nil
 	}
 	m["非数判定"] = func(_ Context, args []value.Value) (value.Value, error) {
 		// Number.isNaN 相当: 値そのものが数値型のNaNのときのみ真 (#223)
-		n, isNumber := arg(args, 0).Number()
+		n, isNumber := Arg(args, 0).Number()
 		return value.Bool(isNumber && math.IsNaN(n)), nil
 	}
 	m["NAN判定"] = func(_ Context, args []value.Value) (value.Value, error) {
 		// isNaN 相当: 数値へ変換してから判定する
-		return value.Bool(math.IsNaN(value.ToNumber(arg(args, 0)))), nil
+		return value.Bool(math.IsNaN(value.ToNumber(Arg(args, 0)))), nil
 	}
 	m["HEX"] = func(_ Context, args []value.Value) (value.Value, error) {
-		return value.String(strconv.FormatInt(int64(value.ToNumber(arg(args, 0))), 16)), nil
+		return value.String(strconv.FormatInt(int64(value.ToNumber(Arg(args, 0))), 16)), nil
 	}
 	m["進数変換"] = func(_ Context, args []value.Value) (value.Value, error) {
-		base := int(value.ToNumber(arg(args, 1)))
+		base := int(value.ToNumber(Arg(args, 1)))
 		if base < 2 || base > 36 {
 			return value.String(""), nil
 		}
-		return value.String(strconv.FormatInt(int64(value.ToNumber(arg(args, 0))), base)), nil
+		return value.String(strconv.FormatInt(int64(value.ToNumber(Arg(args, 0))), base)), nil
 	}
 	m["二進"] = func(_ Context, args []value.Value) (value.Value, error) {
-		return value.String(strconv.FormatInt(int64(value.ToNumber(arg(args, 0))), 2)), nil
+		return value.String(strconv.FormatInt(int64(value.ToNumber(Arg(args, 0))), 2)), nil
 	}
 	m["二進表示"] = func(ctx Context, args []value.Value) (value.Value, error) {
 		got, _ := m["二進"](ctx, args)
@@ -199,7 +199,7 @@ func implementations() map[string]Impl {
 			s := "00" + strconv.FormatInt(int64(value.ParseInt(v)), 16)
 			return s[len(s)-2:]
 		}
-		return value.String("#" + component(arg(args, 0)) + component(arg(args, 1)) + component(arg(args, 2))), nil
+		return value.String("#" + component(Arg(args, 0)) + component(Arg(args, 1)) + component(Arg(args, 2))), nil
 	}
 
 	for alias, canonical := range map[string]string{
@@ -211,7 +211,7 @@ func implementations() map[string]Impl {
 
 	// --- エラー ---
 	m["エラー発生"] = func(_ Context, args []value.Value) (value.Value, error) {
-		return value.Undefined(), errors.New(value.ToString(arg(args, 0)))
+		return value.Undefined(), errors.New(value.ToString(Arg(args, 0)))
 	}
 	m["システム関数一覧取得"] = func(_ Context, _ []value.Value) (value.Value, error) {
 		names := make([]string, 0)
@@ -224,11 +224,11 @@ func implementations() map[string]Impl {
 		return stringsToArray(names), nil
 	}
 	m["システム関数存在"] = func(_ Context, args []value.Value) (value.Value, error) {
-		item, ok := ParserFuncList()[value.ToString(arg(args, 0))]
+		item, ok := ParserFuncList()[value.ToString(Arg(args, 0))]
 		return value.Bool(ok && item.Type == "func"), nil
 	}
 	m["実行"] = func(ctx Context, args []value.Value) (value.Value, error) {
-		item := arg(args, 0)
+		item := Arg(args, 0)
 		fn, ok := item.Func()
 		if !ok && item.Kind() == value.KindString {
 			fn = ctx.FindFunc(value.ToString(item))
@@ -243,7 +243,7 @@ func implementations() map[string]Impl {
 		return value.Undefined(), nil
 	}
 	m["AWAIT実行"] = func(ctx Context, args []value.Value) (value.Value, error) {
-		callable := arg(args, 0)
+		callable := Arg(args, 0)
 		fn, ok := callable.Func()
 		if !ok && callable.Kind() == value.KindString {
 			fn = ctx.FindFunc(value.ToString(callable))
@@ -252,14 +252,14 @@ func implementations() map[string]Impl {
 		if !ok {
 			return value.Undefined(), errors.New("『AWAIT実行』の第一引数はなでしこ関数名かFunction型で指定してください。")
 		}
-		callArgs := []value.Value{arg(args, 1)}
-		if array, ok := arg(args, 1).Array(); ok {
+		callArgs := []value.Value{Arg(args, 1)}
+		if array, ok := Arg(args, 1).Array(); ok {
 			callArgs = array.Values()
 		}
 		return ctx.CallFunc(fn, callArgs)
 	}
 	m["JSオブジェクト取得"] = func(ctx Context, args []value.Value) (value.Value, error) {
-		name := value.ToString(arg(args, 0))
+		name := value.ToString(Arg(args, 0))
 		if got := ctx.FindValue(name); got.Kind() != value.KindUndefined {
 			return got, nil
 		}
@@ -269,7 +269,7 @@ func implementations() map[string]Impl {
 		return value.Undefined(), nil
 	}
 	m["実行時間計測"] = func(ctx Context, args []value.Value) (value.Value, error) {
-		item := arg(args, 0)
+		item := Arg(args, 0)
 		fn, ok := item.Func()
 		if !ok && item.Kind() == value.KindString {
 			fn = ctx.FindFunc(value.ToString(item))
@@ -285,7 +285,7 @@ func implementations() map[string]Impl {
 		return value.Number(float64(time.Since(start).Nanoseconds()) / 1e6), nil
 	}
 	m["デバッグ表示"] = func(ctx Context, args []value.Value) (value.Value, error) {
-		v := arg(args, 0)
+		v := Arg(args, 0)
 		var s string
 		if v.Kind() == value.KindArray || v.Kind() == value.KindDict {
 			if jsonStr, err := encodeJSON(v); err == nil {
@@ -307,7 +307,7 @@ func implementations() map[string]Impl {
 		return value.Undefined(), nil
 	}
 	m["ハテナ関数設定"] = func(ctx Context, args []value.Value) (value.Value, error) {
-		ctx.SetCommandState("ハテナ関数", cloneValue(arg(args, 0)))
+		ctx.SetCommandState("ハテナ関数", cloneValue(Arg(args, 0)))
 		return value.Undefined(), nil
 	}
 	m["ハテナ関数実行"] = func(ctx Context, args []value.Value) (value.Value, error) {
@@ -315,7 +315,7 @@ func implementations() map[string]Impl {
 		if pipeline.Kind() == value.KindUndefined {
 			pipeline = value.String("表示")
 		}
-		current := arg(args, 0)
+		current := Arg(args, 0)
 		if names, ok := pipeline.Array(); ok {
 			for i := 0; i < names.Len(); i++ {
 				var err error
@@ -332,7 +332,7 @@ func implementations() map[string]Impl {
 		return stringsToArray(ctx.GlobalFuncNames()), nil
 	}
 	m["プラグイン名設定"] = func(ctx Context, args []value.Value) (value.Value, error) {
-		ctx.SetSysVar("プラグイン名", arg(args, 0))
+		ctx.SetSysVar("プラグイン名", Arg(args, 0))
 		return value.Undefined(), nil
 	}
 	m["名前空間設定"] = func(ctx Context, args []value.Value) (value.Value, error) {
@@ -343,7 +343,7 @@ func implementations() map[string]Impl {
 		pair := value.NewArray(ctx.SysVar("名前空間"), ctx.SysVar("プラグイン名"))
 		stack.Set(stack.Len(), value.ArrayValue(pair))
 		ctx.SetCommandState("名前空間スタック", value.ArrayValue(stack))
-		ctx.SetSysVar("名前空間", arg(args, 0))
+		ctx.SetSysVar("名前空間", Arg(args, 0))
 		return value.Undefined(), nil
 	}
 	m["名前空間ポップ"] = func(ctx Context, _ []value.Value) (value.Value, error) {
@@ -410,12 +410,13 @@ var allDigitsRE = regexp.MustCompile(`^[+\-＋－]?(?:[0-9０-９]+(?:[.．][0-9
 // binaryNumber adapts a two-operand numeric operation into a command.
 func binaryNumber(f func(a, b value.Value) float64) Impl {
 	return func(_ Context, args []value.Value) (value.Value, error) {
-		return value.Number(f(arg(args, 0), arg(args, 1))), nil
+		return value.Number(f(Arg(args, 0), Arg(args, 1))), nil
 	}
 }
 
-// arg reads an argument, treating a missing one as undefined.
-func arg(args []value.Value, i int) value.Value {
+// Arg は i 番目の引数を返す。範囲外（不足している引数）は undefined として扱う。
+// 外部プラグイン相当のパッケージからも共通で使う。
+func Arg(args []value.Value, i int) value.Value {
 	if i < 0 || i >= len(args) {
 		return value.Undefined()
 	}
