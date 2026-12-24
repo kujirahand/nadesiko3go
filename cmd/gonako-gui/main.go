@@ -813,78 +813,24 @@ func main() {
 	}
 
 	initialWorkingDir, _ := os.Getwd()
-	targetDir := *dirFlag
-	targetURL := *urlFlag
-	startPage := "index.html"
-	var initialFile string
 
 	// 位置引数の処理
-	if flags.NArg() > 0 && targetDir == "" && targetURL == "" {
-		arg := flags.Arg(0)
-		if strings.HasPrefix(arg, "http://") || strings.HasPrefix(arg, "https://") {
-			targetURL = arg
-		} else {
-			info, err := os.Stat(arg)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "指定されたパス『%s』が見つかりません: %v\n", arg, err)
-				os.Exit(1)
-			}
-			if info.IsDir() {
-				targetDir = arg
-			} else {
-				ext := strings.ToLower(filepath.Ext(arg))
-				if ext == ".html" || ext == ".htm" {
-					targetDir = filepath.Dir(arg)
-					startPage = filepath.Base(arg)
-				} else {
-					// .nako3 やテキストファイルは内蔵エディタで開く
-					absPath, err := filepath.Abs(arg)
-					if err == nil {
-						initialFile = absPath
-					} else {
-						initialFile = arg
-					}
-				}
-			}
-		}
+	target, err := classifyPositionalArg(flags.Args(), *dirFlag, *urlFlag)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
+	targetDir := target.targetDir
+	targetURL := target.targetURL
+	startPage := target.startPage
+	initialFile := target.initialFile
 
 	editorMode := targetDir == "" && targetURL == ""
-	windowSettings := defaultWindowSettings(*titleFlag, *widthFlag, *heightFlag)
-	if editorMode {
-		editorSettings, err := loadEditorSettings()
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "エディタの設定を読めません（既定値で起動します）: %v\n", err)
-		}
-		windowSettings.Theme = editorSettings.Theme
-	}
-	if targetDir != "" {
-		fromFile, found, err := loadWindowSettingsFromDir(targetDir)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		if found {
-			windowSettings = mergeWindowSettings(windowSettings, fromFile)
-		}
-	}
-	// 明示したコマンドラインオプションはindex.jsonより優先する。
-	if explicitFlags["title"] {
-		windowSettings.HasTitle, windowSettings.Title = true, *titleFlag
-	}
-	if explicitFlags["width"] {
-		windowSettings.HasSize, windowSettings.Width = true, *widthFlag
-	}
-	if explicitFlags["height"] {
-		windowSettings.HasSize, windowSettings.Height = true, *heightFlag
-	}
-	if explicitFlags["theme"] {
-		theme, err := guilib.NormalizeWindowTheme(*themeFlag)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		windowSettings.HasTheme, windowSettings.Theme = true, theme
+	// indexJSON は読んだ index.json の中身。wnako3 の判定にも使う。
+	windowSettings, indexJSON, err := resolveWindowSettings(targetDir, editorMode, *titleFlag, *widthFlag, *heightFlag, *themeFlag, explicitFlags)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 
 	var handler http.Handler
@@ -936,11 +882,10 @@ func main() {
 	directWindow := newDirectNativeWindowController(tw.Window)
 
 	// wnako3（ブラウザ版なでしこ）のローダーとGo命令ブリッジ（#63）。
+	// index.json は resolveWindowSettings で読んだ中身を使い、読み直さない。
 	forceWNako3 := false
-	if targetDir != "" {
-		if data, err := os.ReadFile(filepath.Join(targetDir, windowConfigFile)); err == nil {
-			forceWNako3 = wnako3ConfigFromIndexJSON(data)
-		}
+	if indexJSON != nil {
+		forceWNako3 = wnako3ConfigFromIndexJSON(indexJSON)
 	}
 	bridge := installWNako3(tw.Window, newWNako3PageConfig(forceWNako3), guiRuntime.window, nil)
 
