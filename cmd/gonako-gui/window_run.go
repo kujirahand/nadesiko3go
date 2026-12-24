@@ -138,7 +138,7 @@ func runStandaloneWindowWithSourceRemoval(sourcePath, title, sourceName string, 
 		showMessageWindow(title, fmt.Sprintf("プログラムを読み込めません: %v", err))
 		return
 	}
-	runStandaloneWindowProgramFrom(data, title, sourceName, unsavedSourcePath(unsaved))
+	runStandaloneWindowProgramWithOptions(data, standaloneWindowOptions{title: title, sourceName: sourceName, sourcePath: unsavedSourcePath(unsaved)})
 }
 
 // unsavedSourcePath は保存前のとき、取り込み解決の起点として渡す目印を返す。
@@ -154,39 +154,57 @@ func unsavedSourcePath(unsaved bool) string {
 // 実行する。公開コマンド `gonako-gui run` は、事前のコンパイル確認で読んだ
 // 内容をそのまま渡すためにこちらを使う。
 func runStandaloneWindowProgram(data []byte, title, sourceName string) {
-	runStandaloneWindowProgramFrom(data, title, sourceName, "")
+	runStandaloneWindowProgramWithOptions(data, standaloneWindowOptions{title: title, sourceName: sourceName})
 }
 
 // runStandaloneWindowProgramWithArgs はプログラムへの引数 (『コマンドライン』)
 // 付きで実行する。`gonako-gui -e` が使う (Issue #551)。
 func runStandaloneWindowProgramWithArgs(data []byte, title, sourceName string, args []string) {
-	runStandaloneWindowProgramFromArgs(data, title, sourceName, "", args)
+	runStandaloneWindowProgramWithOptions(data, standaloneWindowOptions{title: title, sourceName: sourceName, progArgs: args})
 }
 
 // runStandaloneWindowProgramFrom は runStandaloneWindowProgram に、取り込み解決の
 // 起点 sourcePath を足したもの。空なら sourceName を起点にする（#542）。
 func runStandaloneWindowProgramFrom(data []byte, title, sourceName, sourcePath string) {
-	runStandaloneWindowProgramFromArgs(data, title, sourceName, sourcePath, nil)
+	runStandaloneWindowProgramWithOptions(data, standaloneWindowOptions{title: title, sourceName: sourceName, sourcePath: sourcePath})
 }
 
 func runStandaloneWindowProgramFromArgs(data []byte, title, sourceName, sourcePath string, progArgs []string) {
-	if title == "" {
-		title = "なでしこ3"
+	runStandaloneWindowProgramWithOptions(data, standaloneWindowOptions{title: title, sourceName: sourceName, sourcePath: sourcePath, progArgs: progArgs})
+}
+
+// standaloneWindowOptions は単独ウィンドウ実行に渡す設定をまとめる。
+type standaloneWindowOptions struct {
+	title      string
+	sourceName string
+	sourcePath string
+	progArgs   []string
+}
+
+// withDefaults は空の title と sourceName に既定値を補ったコピーを返す。
+func (o standaloneWindowOptions) withDefaults() standaloneWindowOptions {
+	if o.title == "" {
+		o.title = "なでしこ3"
 	}
-	if sourceName == "" {
-		sourceName = "gui.nako3"
+	if o.sourceName == "" {
+		o.sourceName = "gui.nako3"
 	}
+	return o
+}
+
+func runStandaloneWindowProgramWithOptions(data []byte, opts standaloneWindowOptions) {
+	opts = opts.withDefaults()
 	session := &guiSession{}
 	page := &ownedPageHandler{}
 	server, err := startOwnedServer(page)
 	if err != nil {
-		showMessageWindow(title, fmt.Sprintf("ローカルサーバーを起動できません: %v", err))
+		showMessageWindow(opts.title, fmt.Sprintf("ローカルサーバーを起動できません: %v", err))
 		return
 	}
-	tw, err := newTrustedWindowWithServer(os.Getenv("GONAKO_DEBUG") == "1", server, defaultWindowSettings(title, 960, 640))
+	tw, err := newTrustedWindowWithServer(os.Getenv("GONAKO_DEBUG") == "1", server, defaultWindowSettings(opts.title, 960, 640))
 	if err != nil {
 		server.Close()
-		showMessageWindow(title, fmt.Sprintf("ウィンドウを作成できません: %v", err))
+		showMessageWindow(opts.title, fmt.Sprintf("ウィンドウを作成できません: %v", err))
 		return
 	}
 	defer tw.Close()
@@ -220,21 +238,21 @@ func runStandaloneWindowProgramFromArgs(data []byte, title, sourceName, sourcePa
 	// 呼べない命令を残したまま利用者のプログラムを開始しない。
 	if err := tw.BindErr(); err != nil {
 		tw.Close()
-		showMessageWindow(title, fmt.Sprintf("Bindを登録できません: %v", err))
+		showMessageWindow(opts.title, fmt.Sprintf("Bindを登録できません: %v", err))
 		return
 	}
 	runID := session.start(runRequest{
 		code:       string(data),
-		filename:   sourceName,
-		sourcePath: sourcePath,
+		filename:   opts.sourceName,
+		sourcePath: opts.sourcePath,
 		windowMode: true,
-		args:       progArgs,
+		args:       opts.progArgs,
 		windows:    session.window,
 	})
 	page.SetHTML(bundledAsyncProgramPage(runID))
 	if err := tw.Navigate("/"); err != nil {
 		tw.Close()
-		showMessageWindow(title, fmt.Sprintf("ウィンドウを開けません: %v", err))
+		showMessageWindow(opts.title, fmt.Sprintf("ウィンドウを開けません: %v", err))
 		return
 	}
 	tw.Window.Run()

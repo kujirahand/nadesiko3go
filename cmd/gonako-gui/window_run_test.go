@@ -180,3 +180,37 @@ func TestPrepareGUIRun(t *testing.T) {
 		t.Fatal("フォルダを受け入れてしまった")
 	}
 }
+
+// withDefaults は空の title と sourceName だけに既定値を補い、
+// 指定済みの値と sourcePath・progArgs はそのまま保つこと（#606）。
+func TestStandaloneWindowOptionsWithDefaults(t *testing.T) {
+	got := standaloneWindowOptions{}.withDefaults()
+	if got.title != "なでしこ3" || got.sourceName != "gui.nako3" {
+		t.Fatalf("既定値が補われていません: %#v", got)
+	}
+
+	opts := standaloneWindowOptions{
+		title:      "見本",
+		sourceName: "/tmp/mihon.nako3",
+		sourcePath: "/tmp/kiten.nako3",
+		progArgs:   []string{"a", "b"},
+	}
+	got = opts.withDefaults()
+	if got.title != "見本" || got.sourceName != "/tmp/mihon.nako3" {
+		t.Fatalf("指定した値が上書きされました: %#v", got)
+	}
+	if got.sourcePath != "/tmp/kiten.nako3" {
+		t.Fatalf("sourcePath が保たれていません: %q", got.sourcePath)
+	}
+	if len(got.progArgs) != 2 || got.progArgs[0] != "a" || got.progArgs[1] != "b" {
+		t.Fatalf("progArgs が保たれていません: %#v", got.progArgs)
+	}
+
+	got = standaloneWindowOptions{sourcePath: "/tmp/kiten.nako3", progArgs: []string{"x"}}.withDefaults()
+	if got.title != "なでしこ3" || got.sourceName != "gui.nako3" {
+		t.Fatalf("既定値が補われていません: %#v", got)
+	}
+	if got.sourcePath != "/tmp/kiten.nako3" || len(got.progArgs) != 1 || got.progArgs[0] != "x" {
+		t.Fatalf("sourcePath・progArgs が保たれていません: %#v", got)
+	}
+}
