@@ -138,13 +138,13 @@ Goネイティブにすると差が出るのは、**次の1つ**です。
 ### 実装上の注意
 
 Goの `string` は**UTF-8バイト列**なので、`len(s)` はバイト数、
-`s[i]` はバイトを返します。なでしこの命令で使ってよいのは次だけです。
+`s[i]` はバイトを返します。なでしこの命令で文字数・添字・部分文字列を扱うときは、
+専用のヘルパパッケージを介さず、標準の `unicode/utf8` と `[]rune` 変換を直接使います。
 
 ```go
-// internal/value/text
-func RuneLen(s string) int              // utf8.RuneCountInString
-func RuneSlice(s string, i, j int) string
-func RuneAt(s string, i int) string
+utf8.RuneCountInString(s)       // 文字数（rune数）
+r := []rune(s); string(r[i:j])  // rune基準の添字・部分文字列
+utf8.DecodeRuneInString(s)      // 先頭の1文字を取り出す
 ```
 
 **`len()` と `s[i]` を直接使わない**ことを、コードレビューの観点に入れてください。

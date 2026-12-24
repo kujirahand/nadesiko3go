@@ -1136,16 +1136,3 @@ func (e *fnEmit) convertIndent(out []bool, to int) {
 		}
 	}
 }
-
-func (g *generator) emitReturn(out *bytes.Buffer, inst ir.Inst, ret retKind) {
-	value := "rt.Undefined()"
-	if inst.A != 0 {
-		value = "pop()"
-	}
-	switch ret {
-	case retHandled:
-		fmt.Fprintf(out, "\treturn %s, false, 0\n", value)
-	default:
-		fmt.Fprintf(out, "\treturn %s\n", value)
-	}
-}
