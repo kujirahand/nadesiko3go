@@ -86,7 +86,7 @@ func TestBuildWithGoMissingTools(t *testing.T) {
 // GUI用にだけ加わること、元の一覧が書き換わらないことを確かめる。
 func TestPluginsForGoBuild(t *testing.T) {
 	before := append([]string(nil), goBuildPlugins...)
-	want := []string{"nodelib", "csvlib", "mathlib", "sqlitelib", "officelib", "pdflib", "imagelib"}
+	want := []string{"nodelib", "csvlib", "mathlib", "tomllib", "inilib", "sqlitelib", "officelib", "pdflib", "imagelib"}
 	if !slices.Equal(before, want) {
 		t.Fatalf("Goビルドの既定プラグイン = %v, want %v", before, want)
 	}
@@ -286,5 +286,45 @@ func TestBuildWithGoGUIConsoleProgramRuns(t *testing.T) {
 	}
 	if string(outBytes) != "こんにちは、GUIビルド！\n" {
 		t.Fatalf("出力が違う: %q", outBytes)
+	}
+}
+
+// TestBuildWithGoConfigPlugins はエディタのメニュー経由の実ビルドで、
+// TOML と INI の命令がコンソール版・GUI版とも利用できることを確かめる。
+func TestBuildWithGoConfigPlugins(t *testing.T) {
+	if testing.Short() {
+		t.Skip("go mod tidy/go build; skipped under -short")
+	}
+	root := repoRoot(t)
+	restore := swapSourceDir(t, func() (string, error) { return root, nil })
+	defer restore()
+
+	dir := t.TempDir()
+	src := filepath.Join(dir, "config.nako3")
+	code := `A=『title = "hoge"』のTOML取得
+A["title"]を表示
+B=『k=v』のINI取得
+B["k"]を表示
+`
+	if err := os.WriteFile(src, []byte(code), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		gui  bool
+	}{
+		{name: "console"},
+		{name: "gui", gui: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := buildWithGo(src, filepath.Join(dir, tc.name), tc.gui)
+			if !res.OK || res.GUI != tc.gui {
+				t.Fatalf("ビルドに失敗した: %+v", res)
+			}
+			got, err := exec.Command(res.Path).CombinedOutput()
+			if err != nil || string(got) != "hoge\nv\n" {
+				t.Fatalf("出力が違う: got %q, err %v", got, err)
+			}
+		})
 	}
 }

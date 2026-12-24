@@ -20,7 +20,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -58,12 +57,9 @@ func init() {
 }
 
 // goBuildPlugins はエディタの「Go言語でビルド」の既定値。
-// 既存の挙動を維持するため、gengo の既定値から TOML/INI を除外する。
-// この差異の解消は命令の利用可否を変えるので、別途判断する（#606）。
-// guilib は GUI アプリとしてビルドするときだけ加える。
-var goBuildPlugins = slices.DeleteFunc(gogen.DefaultPlugins(), func(name string) bool {
-	return name == "tomllib" || name == "inilib"
-})
+// gengo と同じ非GUIプラグインを使い、GUI アプリとしてビルドするときだけ
+// guilib を加える。
+var goBuildPlugins = gogen.DefaultPlugins()
 
 // pluginsForGoBuild は、GUIアプリのときに guilib を加えた一覧を返す。
 // 元のスライスは変更しない。
