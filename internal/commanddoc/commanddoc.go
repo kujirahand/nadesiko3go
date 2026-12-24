@@ -81,11 +81,21 @@ func parseList(data []byte) ([]Command, error) {
 
 // DocURL は命令名からマニュアルの解説ページのURLを作る。
 func DocURL(name string) string {
-	return docBaseURL + "index.php?" + url.QueryEscape("gonako/"+name)
+	return PluginDocURL("gonako", name, "gonako")
 }
 
 // WNakoDocURL は本家の命令のマニュアルページのURLを作る。
 func WNakoDocURL(plugin, name string) string {
+	return PluginDocURL(plugin, name, "")
+}
+
+// PluginDocURL はプラグイン名と命令名からマニュアルページのURLを作る。
+// plugin が空のときは emptyPlugin をプラグイン名として使う。
+// emptyPlugin も空なら、ページ名は命令名だけになる。
+func PluginDocURL(plugin, name, emptyPlugin string) string {
+	if plugin == "" {
+		plugin = emptyPlugin
+	}
 	page := name
 	if plugin != "" {
 		page = plugin + "/" + name

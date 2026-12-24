@@ -236,3 +236,24 @@ func TestWNakoDocURL(t *testing.T) {
 		t.Fatalf("プラグイン名が無い場合のURLが違います: %s", got)
 	}
 }
+
+func TestPluginDocURL(t *testing.T) {
+	cases := []struct {
+		plugin, name, emptyPlugin, want string
+	}{
+		// plugin があればそれを使う（emptyPlugin は無関係）
+		{"plugin_system", "表示", "gonako", "https://nadesi.com/v3/doc/index.php?plugin_system%2F%E8%A1%A8%E7%A4%BA"},
+		{"plugin_system", "表示", "", "https://nadesi.com/v3/doc/index.php?plugin_system%2F%E8%A1%A8%E7%A4%BA"},
+		// plugin が空なら emptyPlugin で補う（gonako-gui の nakoDocURL の規則）
+		{"", "表示", "gonako", "https://nadesi.com/v3/doc/index.php?gonako%2F%E8%A1%A8%E7%A4%BA"},
+		// plugin も emptyPlugin も空ならページ名は命令名だけ（WNakoDocURL の規則）
+		{"", "表示", "", "https://nadesi.com/v3/doc/index.php?%E8%A1%A8%E7%A4%BA"},
+		// 名前にスペースや記号があっても QueryEscape される
+		{"", "A B?", "gonako", "https://nadesi.com/v3/doc/index.php?gonako%2FA+B%3F"},
+	}
+	for _, c := range cases {
+		if got := PluginDocURL(c.plugin, c.name, c.emptyPlugin); got != c.want {
+			t.Errorf("PluginDocURL(%q, %q, %q) = %q, want %q", c.plugin, c.name, c.emptyPlugin, got, c.want)
+		}
+	}
+}
