@@ -26,6 +26,7 @@ import (
 	"github.com/kujirahand/nadesiko3go/internal/cliutil"
 	"github.com/kujirahand/nadesiko3go/internal/commanddoc"
 	"github.com/kujirahand/nadesiko3go/internal/format"
+	"github.com/kujirahand/nadesiko3go/internal/gogen"
 	"github.com/kujirahand/nadesiko3go/internal/ir"
 	"github.com/kujirahand/nadesiko3go/internal/stdlib"
 	"github.com/kujirahand/nadesiko3go/internal/vm"
@@ -387,7 +388,7 @@ func buildBundleGUI(args []string, stdout, stderr io.Writer) error {
 
 // --- gengo (gonako gengo と同じ。internal/gogen を使う) ---
 
-var defaultGoGenPluginsGUI = []string{"nodelib", "csvlib", "mathlib", "tomllib", "inilib", "sqlitelib", "officelib", "pdflib", "imagelib"}
+var defaultGoGenPluginsGUI = gogen.DefaultPlugins()
 
 func genGoGUI(args []string, stdout, stderr io.Writer) error {
 	return cligogen.Generate(args, stdout, stderr, defaultGoGenPluginsGUI, "生成コードに含めるプラグイン", false)

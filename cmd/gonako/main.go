@@ -14,6 +14,7 @@ import (
 	"github.com/kujirahand/nadesiko3go/internal/cliopt"
 	"github.com/kujirahand/nadesiko3go/internal/cliutil"
 	"github.com/kujirahand/nadesiko3go/internal/format"
+	"github.com/kujirahand/nadesiko3go/internal/gogen"
 	"github.com/kujirahand/nadesiko3go/internal/imagelib"
 	"github.com/kujirahand/nadesiko3go/internal/officelib"
 	"github.com/kujirahand/nadesiko3go/internal/pdflib"
@@ -106,7 +107,7 @@ func buildBundle(args []string, stdout, stderr io.Writer) error {
 // (AGENTS.md §12: the registry gengo compiles the source against and the one
 // generated code builds at run time must agree exactly, or a command's ID
 // silently resolves to the wrong one).
-var defaultGoGenPlugins = []string{"nodelib", "csvlib", "mathlib", "tomllib", "inilib", "sqlitelib", "officelib", "pdflib", "imagelib"}
+var defaultGoGenPlugins = gogen.DefaultPlugins()
 
 // genGo writes a Go source file that, once built with `go build`, is the
 // program — no Go toolchain needed to receive it, only to make it (AGENTS.md
