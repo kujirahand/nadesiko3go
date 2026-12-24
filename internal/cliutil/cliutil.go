@@ -3,7 +3,7 @@
 //
 // 依存のないオプション解釈は internal/cliopt に置き、こちらには vm や
 // doctest に依存する処理を置く。gonako-cui のバイナリを軽く保つため、
-// ここから import してよいのは vm・doctest・標準ライブラリだけとする
+// ここから import するのは軽量CUIでも必要な vm・doctest・bundle 等に限る
 // (gogen など重い依存を引き込まないこと)。
 package cliutil
 
