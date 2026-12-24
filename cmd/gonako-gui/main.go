@@ -19,6 +19,7 @@ import (
 	"golang.design/x/clipboard"
 
 	"github.com/kujirahand/nadesiko3go/cmd/gonako-gui/internal/runcwd"
+	"github.com/kujirahand/nadesiko3go/internal/commanddoc"
 	"github.com/kujirahand/nadesiko3go/internal/csvlib"
 	"github.com/kujirahand/nadesiko3go/internal/deskutil"
 	"github.com/kujirahand/nadesiko3go/internal/guilib"
@@ -52,18 +53,24 @@ func guiPlugins() []stdlib.Plugin {
 }
 
 func guiPluginsWith(guiPlugin *guilib.Plugin) []stdlib.Plugin {
-	images := imagelib.New()
-	guiPlugin.SetCanvasImageSource(images)
+	images := wireCanvasImageSource(guiPlugin)
 	return []stdlib.Plugin{
 		nodelib.New(), csvlib.New(), mathlib.New(), sqlitelib.New(),
 		officelib.New(), pdflib.New(), images, tomllib.New(), inilib.New(), guiPlugin,
 	}
 }
 
-func init() {
+// wireCanvasImageSource は新しい imagelib を作り、guiPlugin のキャンバスの
+// 画像ソースとして繋いで、その imagelib を返す。
+func wireCanvasImageSource(guiPlugin *guilib.Plugin) *imagelib.Plugin {
 	images := imagelib.New()
+	guiPlugin.SetCanvasImageSource(images)
+	return images
+}
+
+func init() {
 	gui := guilib.New()
-	gui.SetCanvasImageSource(images)
+	images := wireCanvasImageSource(gui)
 	vm.RegisterPlugin(sqlitelib.New(), officelib.New(), pdflib.New(), images, gui)
 }
 
@@ -254,11 +261,9 @@ const usage = `gonako-gui - なでしこ3 GUI (軽量WebView)
 
 // nakoDocURL は命令のマニュアルページのURLを作る。
 // マニュアルのページ名は基本的に「プラグイン名/命令名」である。
+// URLの組み立ては commanddoc.PluginDocURL へ寄せてある。
 func nakoDocURL(plugin, name string) string {
-	if plugin == "" {
-		plugin = "gonako"
-	}
-	return "https://nadesi.com/v3/doc/index.php?" + url.QueryEscape(plugin+"/"+name)
+	return commanddoc.PluginDocURL(plugin, name, "gonako")
 }
 
 func getCommandList() []CommandItem {
@@ -275,10 +280,7 @@ func getCommandList() []CommandItem {
 		}
 	}
 
-	reg := stdlib.NewRegistry(
-		nodelib.New(), csvlib.New(), mathlib.New(), sqlitelib.New(),
-		officelib.New(), pdflib.New(), imagelib.New(), tomllib.New(), inilib.New(), guilib.New(),
-	)
+	reg := stdlib.NewRegistry(guiPlugins()...)
 	list := reg.FuncList()
 	items := make([]CommandItem, 0, len(list))
 	for name, item := range list {
