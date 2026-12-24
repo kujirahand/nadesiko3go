@@ -255,12 +255,6 @@ func (p *Parser) get() *lexer.Token {
 	return t
 }
 
-func (p *Parser) unget() {
-	if p.index > 0 {
-		p.index--
-	}
-}
-
 // peek returns the token i places ahead of the cursor without moving it.
 func (p *Parser) peek(offset int) *lexer.Token {
 	if p.isEOF() {
