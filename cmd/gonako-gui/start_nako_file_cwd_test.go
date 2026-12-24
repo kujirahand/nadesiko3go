@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kujirahand/nadesiko3go/cmd/gonako-gui/internal/runcwd"
+	"github.com/kujirahand/nadesiko3go/internal/parser"
 )
 
 // startNakoFileForTest / runNakoFileForTest は、bindPrivilegedBridge が
@@ -14,31 +17,34 @@ import (
 //
 // bindPrivilegedBridge は特権バインドの保護のため *webview.Protected を
 // 要求するようになり（S01 の回帰テストで固定）、偽WebViewでは呼べなく
-// なった。バインディングの本体は nakoRunLocation で作業ディレクトリを
-// 決めて guiSession へ渡すだけなので、その呼び出しをここで再現し、
-// 振る舞いの検証は guiSession 側で行う。
+// なった。本番と同じ editorRunRequest を使い、リクエスト生成・実行を
+// WebView なしで検証する。
 func startNakoFileForTest(session *guiSession, initialWorkingDir, code, filePath string, windowMode bool) uint64 {
-	runFile, workDir := nakoRunLocation(filePath, initialWorkingDir)
-	return session.start(runRequest{
-		code:       code,
-		filename:   runFile,
-		sourcePath: editorSourcePath(filePath),
-		windowMode: windowMode,
-		windows:    newVirtualWindowController(),
-		workDir:    workDir,
-	})
+	return session.start(editorRunRequest(code, filePath, initialWorkingDir, windowMode))
 }
 
 func runNakoFileForTest(session *guiSession, initialWorkingDir, code, filePath string, windowMode bool) RunResult {
-	runFile, workDir := nakoRunLocation(filePath, initialWorkingDir)
-	return session.run(runRequest{
-		code:       code,
-		filename:   runFile,
-		sourcePath: editorSourcePath(filePath),
-		windowMode: windowMode,
-		windows:    newVirtualWindowController(),
-		workDir:    workDir,
-	})
+	return session.run(editorRunRequest(code, filePath, initialWorkingDir, windowMode))
+}
+
+func TestEditorRunRequest(t *testing.T) {
+	initial := t.TempDir()
+	dir := t.TempDir()
+	file := filepath.Join(dir, "main.nako3")
+	for _, tt := range []struct {
+		file, filename, source, workDir string
+		windowMode                      bool
+	}{
+		{"", "gui.nako3", parser.UnsavedSourcePath, initial, false},
+		{file, file, "", dir, true},
+	} {
+		req := editorRunRequest("「あ」と表示。", tt.file, initial, tt.windowMode)
+		if req.code != "「あ」と表示。" || req.filename != tt.filename ||
+			req.sourcePath != tt.source || req.workDir != tt.workDir ||
+			req.windowMode != tt.windowMode || req.windows == nil {
+			t.Fatalf("file=%q: 予期しないリクエスト %+v", tt.file, req)
+		}
+	}
 }
 
 // samePath はシンボリックリンク（macOSの/private/tmpなど）を解決して比べる。
@@ -164,7 +170,7 @@ func TestNakoRunLocation(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			runFile, workDir := nakoRunLocation(tt.filePath, tt.initialWorkingDir)
+			runFile, workDir := runcwd.NakoRunLocation(tt.filePath, tt.initialWorkingDir)
 			if runFile != tt.wantRunFile {
 				t.Fatalf("runFile = %q, want %q", runFile, tt.wantRunFile)
 			}

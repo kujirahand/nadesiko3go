@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/kujirahand/nadesiko3go/cmd/gonako-gui/internal/runcwd"
 	"github.com/webview/webview_go"
 )
 
@@ -27,18 +28,7 @@ func bindRunHandlers(w *webview.Protected, guiRuntime *guiSession, directWindow 
 	// 直列化した内側（実行中）で行う。
 	// 相対パスの絶対化は呼び出し時点のプロセスCWDを使い、実行中のCWD変更とは同期しない。
 	_ = w.Bind("runNakoFile", func(code string, filePath string, windowMode bool) string {
-		runFile, workDir := nakoRunLocation(filePath, initialWorkingDir)
-
-		// 「母艦」はエディタ内蔵実行（インライン・コマンドライン）では実際の
-		// エディタウィンドウを動かさない疑似コントローラーを使う（#97）。
-		result := guiRuntime.run(runRequest{
-			code:       code,
-			filename:   runFile,
-			sourcePath: editorSourcePath(filePath),
-			windowMode: windowMode,
-			windows:    newVirtualWindowController(),
-			workDir:    workDir,
-		})
+		result := guiRuntime.run(editorRunRequest(code, filePath, initialWorkingDir, windowMode))
 		return marshalJSON(result)
 	})
 
@@ -49,15 +39,7 @@ func bindRunHandlers(w *webview.Protected, guiRuntime *guiSession, directWindow 
 	// goroutine側がexecMuで直列化した内側で行う。
 	// 相対パスの絶対化は呼び出し時点のプロセスCWDを使い、実行中のCWD変更とは同期しない。
 	_ = w.Bind("startNakoFile", func(code string, filePath string, windowMode bool) uint64 {
-		runFile, workDir := nakoRunLocation(filePath, initialWorkingDir)
-		return guiRuntime.start(runRequest{
-			code:       code,
-			filename:   runFile,
-			sourcePath: editorSourcePath(filePath),
-			windowMode: windowMode,
-			windows:    newVirtualWindowController(),
-			workDir:    workDir,
-		})
+		return guiRuntime.start(editorRunRequest(code, filePath, initialWorkingDir, windowMode))
 	})
 
 	// 「ウィンドウ(GUI)」実行モード。エディタとは別プロセス・別ウィンドウで
@@ -91,4 +73,19 @@ func bindRunHandlers(w *webview.Protected, guiRuntime *guiSession, directWindow 
 	_ = w.Bind("cancelNakoDialogs", func() {
 		guiRuntime.cancelPendingDialogs()
 	})
+}
+
+// editorRunRequest は同期・非同期実行に共通の実行場所と取り込み起点を設定する。
+// 「母艦」はエディタ内蔵実行でエディタ自身を動かさない疑似コントローラー
+// を使う（#97）。保存前は専用の目印で相対取り込みを制限する（#542）。
+func editorRunRequest(code, filePath, initialWorkingDir string, windowMode bool) runRequest {
+	runFile, workDir := runcwd.NakoRunLocation(filePath, initialWorkingDir)
+	return runRequest{
+		code:       code,
+		filename:   runFile,
+		sourcePath: unsavedSourcePath(filePath == ""),
+		windowMode: windowMode,
+		windows:    newVirtualWindowController(),
+		workDir:    workDir,
+	}
 }
