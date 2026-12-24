@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/kujirahand/nadesiko3go/internal/commanddoc"
@@ -199,7 +200,7 @@ func splitKeywords(args []string, valueFlags ...string) (keywords, rest []string
 			valueExpected = false
 		case strings.HasPrefix(a, "-") && a != "-":
 			name := strings.TrimLeft(strings.Split(a, "=")[0], "-")
-			valueExpected = !strings.Contains(a, "=") && containsString(valueFlags, name)
+			valueExpected = !strings.Contains(a, "=") && slices.Contains(valueFlags, name)
 		default:
 			keywords = append(keywords, a)
 			continue

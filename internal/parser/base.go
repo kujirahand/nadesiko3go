@@ -3,6 +3,7 @@
 package parser
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/kujirahand/nadesiko3go/internal/ast"
@@ -139,7 +140,7 @@ func (p *Parser) popStack(josiList []string) *ast.Node {
 	}
 	for i := len(p.stack) - 1; i >= 0; i-- {
 		t := p.stack[i]
-		if len(josiList) == 0 || containsString(josiList, t.Josi) {
+		if len(josiList) == 0 || slices.Contains(josiList, t.Josi) {
 			p.stack = append(p.stack[:i], p.stack[i+1:]...)
 			return t
 		}
@@ -364,15 +365,6 @@ func (p *Parser) yNode(i int) *ast.Node {
 	}
 	n, _ := p.y[i].(*ast.Node)
 	return n
-}
-
-func containsString(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }
 
 func containsType(list []lexer.TokenType, t lexer.TokenType) bool {
