@@ -1,12 +1,12 @@
 package guilib
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"strings"
 
+	"github.com/kujirahand/nadesiko3go/internal/stdlib"
 	"github.com/kujirahand/nadesiko3go/internal/value"
 )
 
@@ -213,54 +213,15 @@ func getWindowSetting(dict *value.Dict, names ...string) (value.Value, bool) {
 
 // DecodeWindowSettings はindex.jsonを「ウィンドウ変更」と同じ規則で読む。
 func DecodeWindowSettings(data []byte) (WindowSettings, error) {
-	var raw any
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return WindowSettings{}, fmt.Errorf("index.jsonをJSONとして読めません: %w", err)
-	}
-	converted, err := jsonWindowValue(raw)
+	converted, err := stdlib.DecodeJSON(string(data))
 	if err != nil {
-		return WindowSettings{}, err
+		return WindowSettings{}, fmt.Errorf("index.jsonをJSONとして読めません: %w", err)
 	}
 	settings, err := ParseWindowSettings(converted)
 	if err != nil {
 		return WindowSettings{}, fmt.Errorf("index.jsonのウィンドウ設定が不正です: %w", err)
 	}
 	return settings, nil
-}
-
-func jsonWindowValue(raw any) (value.Value, error) {
-	switch item := raw.(type) {
-	case nil:
-		return value.Null(), nil
-	case bool:
-		return value.Bool(item), nil
-	case float64:
-		return value.Number(item), nil
-	case string:
-		return value.String(item), nil
-	case []any:
-		items := make([]value.Value, len(item))
-		for i, child := range item {
-			converted, err := jsonWindowValue(child)
-			if err != nil {
-				return value.Undefined(), err
-			}
-			items[i] = converted
-		}
-		return value.ArrayValue(value.NewArray(items...)), nil
-	case map[string]any:
-		dict := value.NewDict()
-		for key, child := range item {
-			converted, err := jsonWindowValue(child)
-			if err != nil {
-				return value.Undefined(), err
-			}
-			dict.Set(key, converted)
-		}
-		return value.DictValue(dict), nil
-	default:
-		return value.Undefined(), fmt.Errorf("index.jsonに扱えない値があります")
-	}
 }
 
 func windowInfoValue(info WindowInfo) value.Value {
