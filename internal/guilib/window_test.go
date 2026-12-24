@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kujirahand/nadesiko3go/internal/stdlib"
 	"github.com/kujirahand/nadesiko3go/internal/value"
 )
 
@@ -169,5 +170,42 @@ func TestWindowCommandsRejectOutOfRangeHandle(t *testing.T) {
 	plugin := NewWithScreenAndWindow(NewScreen(), &fakeWindowController{})
 	if _, err := plugin.Impls()["ウィンドウ取得"](nil, []value.Value{value.Number(2147483648)}); err == nil {
 		t.Fatal("32ビット範囲外のウィンドウハンドルを受理しました")
+	}
+}
+
+// DecodeWindowSettings が使う変換 stdlib.DecodeJSON は、辞書のキー順を
+// JSONの記載順のまま保つ。従来の経路（json.Unmarshal で map[string]any に
+// してから変換）は map の反復順になるため、キー順が保たれなかった。
+func TestDecodeWindowSettingsConversionKeepsKeyOrder(t *testing.T) {
+	converted, err := stdlib.DecodeJSON(`{"b":1,"a":2,"c":{"z":1,"y":2,"x":3}}`)
+	if err != nil {
+		t.Fatalf("JSONを変換できません: %v", err)
+	}
+	dict, ok := converted.Dict()
+	if !ok {
+		t.Fatalf("辞書になっていません: %s", value.ToString(converted))
+	}
+	if got := strings.Join(dict.Keys(), ","); got != "b,a,c" {
+		t.Fatalf("キー順が記載順と違います: %s", got)
+	}
+	// 入れ子の辞書でも記載順が保たれること
+	child, _ := dict.Get("c")
+	childDict, ok := child.Dict()
+	if !ok {
+		t.Fatalf("入れ子が辞書になっていません: %s", value.ToString(child))
+	}
+	if got := strings.Join(childDict.Keys(), ","); got != "z,y,x" {
+		t.Fatalf("入れ子のキー順が記載順と違います: %s", got)
+	}
+}
+
+// 不正なJSONはindex.jsonとして読めない旨のエラーになる。
+func TestDecodeWindowSettingsInvalidJSONError(t *testing.T) {
+	_, err := DecodeWindowSettings([]byte(`{invalid`))
+	if err == nil {
+		t.Fatal("不正なJSONを受理しました")
+	}
+	if want := "index.jsonをJSONとして読めません: JSONデコードに失敗しました。"; err.Error() != want {
+		t.Fatalf("エラー文言が違います: %q", err.Error())
 	}
 }
