@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/kujirahand/nadesiko3go/internal/bundle"
 	"github.com/kujirahand/nadesiko3go/internal/cliopt"
+	"github.com/kujirahand/nadesiko3go/internal/cliutil"
 	"github.com/kujirahand/nadesiko3go/internal/compat"
 	"github.com/kujirahand/nadesiko3go/internal/doctest"
 	"github.com/kujirahand/nadesiko3go/internal/version"
@@ -63,26 +63,6 @@ doctest のオプション:
   パスを省略すると manual/plugin_system と testdata/doctest を対象にします。
 `
 
-// runFile runs a program from a file. Everything after the file name is passed
-// on to the program as its arguments.
-func runFile(args []string, stdout, stderr io.Writer, longtimeError bool) error {
-	if len(args) == 0 {
-		return errors.New("実行するファイルを指定してください")
-	}
-	host := vm.NewCUIHost(stdout, os.Stdin, args[1:])
-	host.Err = stderr
-	options := vm.DefaultOptions()
-	options.LongtimeError = longtimeError
-	if args[0] == "-" {
-		code, err := io.ReadAll(os.Stdin)
-		if err != nil {
-			return fmt.Errorf("標準入力を読み込めません: %w", err)
-		}
-		return finish(vm.RunProgramWithOptions(string(code), "main.nako3", host, options), host)
-	}
-	return finish(vm.RunFileWithOptions(args[0], host, options), host)
-}
-
 // runInline runs a program given on the command line.
 func runInline(args []string, stdout, stderr io.Writer, longtimeError bool) error {
 	if len(args) == 0 {
@@ -92,19 +72,7 @@ func runInline(args []string, stdout, stderr io.Writer, longtimeError bool) erro
 	host.Err = stderr
 	options := vm.DefaultOptions()
 	options.LongtimeError = longtimeError
-	return finish(vm.RunProgramWithOptions(args[0], "main.nako3", host, options), host)
-}
-
-// finish reports the program's outcome. 『終了』 with a non-zero status ends the
-// process with that status rather than printing an error.
-func finish(err error, host *vm.CUIHost) error {
-	if err != nil {
-		return err
-	}
-	if host.Exited && host.ExitCode != 0 {
-		os.Exit(host.ExitCode)
-	}
-	return nil
+	return cliutil.Finish(vm.RunProgramWithOptions(args[0], "main.nako3", host, options), host)
 }
 
 // buildBundle packs a program, and optionally a folder of resources, onto the
@@ -169,7 +137,7 @@ func buildBundle(args []string, stdout, stderr io.Writer) error {
 		*runtimePath = self
 	}
 	if *out == "" {
-		*out = defaultOutputName(source, *runtimePath)
+		*out = cliutil.DefaultOutputName(source, *runtimePath)
 	}
 
 	// 出力ファイルがリソースフォルダ内にあっても同梱しないようにする (Issue #209)
@@ -214,42 +182,7 @@ func splitSource(args []string) (source string, rest []string) {
 	return source, rest
 }
 
-func defaultOutputName(source, runtimePath string) string {
-	name := strings.TrimSuffix(filepath.Base(source), filepath.Ext(source))
-	if strings.HasSuffix(runtimePath, ".exe") {
-		return name + ".exe"
-	}
-	return name
-}
-
 var defaultDocTestTargets = []string{"manual/plugin_system", "testdata/doctest"}
-
-// jsonFlag は --json[=FILE] のカスタムフラグ。
-// --json だけなら標準出力、--json=file.json ならファイルに出力。
-type jsonFlag struct {
-	enabled bool
-	file    string // 空文字列なら標準出力
-}
-
-func (f *jsonFlag) String() string {
-	if !f.enabled {
-		return ""
-	}
-	return f.file
-}
-
-func (f *jsonFlag) Set(value string) error {
-	f.enabled = true
-	// --json だけのときは value="true" になるが、これは標準出力を意味する
-	if value == "true" || value == "" {
-		f.file = ""
-	} else {
-		f.file = value
-	}
-	return nil
-}
-
-func (f *jsonFlag) IsBoolFlag() bool { return true }
 
 func runDocTests(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("doctest", flag.ContinueOnError)
@@ -258,7 +191,7 @@ func runDocTests(args []string, stdout, stderr io.Writer) error {
 	runtimePath := flags.String("runtime", "", "サンプルを実行するランタイムのパス (省略時は内蔵VM)")
 	subcommand := flags.String("subcommand", "", "ランタイムに渡すサブコマンド (例: run)")
 	label := flags.String("label", "", "対象にする表示結果ラベル (カンマ区切りで複数指定可)")
-	jsonOut := &jsonFlag{}
+	jsonOut := &cliutil.JSONFlag{}
 	flags.Var(jsonOut, "json", "失敗した結果をJSONで出力する (省略時は標準出力)")
 	usage := flags.Bool("usage", false, "使い方を表示する")
 	if err := flags.Parse(args); err != nil {
@@ -273,7 +206,7 @@ func runDocTests(args []string, stdout, stderr io.Writer) error {
 	}
 	targets := flags.Args()
 	if len(targets) == 0 {
-		targets = existingDocTestTargets(defaultDocTestTargets)
+		targets = cliutil.ExistingDocTestTargets(defaultDocTestTargets)
 	}
 
 	labels := doctest.DefaultLabels
@@ -307,13 +240,13 @@ func runDocTests(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("DocTest対象を読み込めません: %w", err)
 	}
 	if len(tests) == 0 {
-		if jsonOut.enabled {
-			return writeJSONReport(stdout, jsonOut.file, 0, 0, 0, 0, nil)
+		if jsonOut.Enabled() {
+			return cliutil.WriteJSONReport(stdout, jsonOut.File(), "gonako-doctest", 0, 0, 0, 0, nil)
 		}
 		fmt.Fprintln(stdout, "[DocTest] 対象のサンプルコードがありません。")
 		return nil
 	}
-	if !jsonOut.enabled {
+	if !jsonOut.Enabled() {
 		fmt.Fprintf(stdout, "[DocTest] %d件のサンプルコードを実行します。\n", len(tests))
 	}
 
@@ -334,7 +267,7 @@ func runDocTests(args []string, stdout, stderr io.Writer) error {
 			continue
 		}
 		byReason[doctest.Classify(result)]++
-		if jsonOut.enabled {
+		if jsonOut.Enabled() {
 			jsonResults = append(jsonResults, doctest.FormatJSONResult(test, result, root))
 		} else if *max == 0 || shown < *max {
 			shown++
@@ -346,8 +279,8 @@ func runDocTests(args []string, stdout, stderr io.Writer) error {
 	failed := len(tests) - passed - skipped
 
 	// JSON出力モード
-	if jsonOut.enabled {
-		if err := writeJSONReport(stdout, jsonOut.file, len(tests), passed, failed, skipped, jsonResults); err != nil {
+	if jsonOut.Enabled() {
+		if err := cliutil.WriteJSONReport(stdout, jsonOut.File(), "gonako-doctest", len(tests), passed, failed, skipped, jsonResults); err != nil {
 			return err
 		}
 		if failed > 0 {
@@ -398,45 +331,6 @@ gonako-cui doctest [オプション] [パス...]
 パスを省略すると manual/plugin_system と testdata/doctest を対象にします。
 `
 
-// writeJSONReport はJSON形式で結果を出力する。
-func writeJSONReport(stdout io.Writer, file string, count, passed, failed, skipped int, results []doctest.JSONResult) error {
-	if results == nil {
-		results = []doctest.JSONResult{}
-	}
-	report := doctest.JSONReport{
-		Tool:    "gonako-doctest",
-		Count:   count,
-		Passed:  passed,
-		Failed:  failed,
-		Skipped: skipped,
-		Results: results,
-	}
-	data, err := json.MarshalIndent(report, "", "  ")
-	if err != nil {
-		return fmt.Errorf("JSON出力に失敗しました: %w", err)
-	}
-	if file == "" {
-		// 標準出力
-		fmt.Fprintln(stdout, string(data))
-		return nil
-	}
-	// ファイルに保存
-	if err := os.WriteFile(file, data, 0o644); err != nil {
-		return fmt.Errorf("JSONファイルを書き込めません: %w", err)
-	}
-	return nil
-}
-
-func existingDocTestTargets(targets []string) []string {
-	existing := make([]string, 0, len(targets))
-	for _, target := range targets {
-		if _, err := os.Stat(target); err == nil || !os.IsNotExist(err) {
-			existing = append(existing, target)
-		}
-	}
-	return existing
-}
-
 func runBundled() (ran bool, err error) {
 	self, err := os.Executable()
 	if err != nil {
@@ -468,7 +362,7 @@ func runBundled() (ran bool, err error) {
 	host.Bundle = packed
 	options := vm.DefaultOptions()
 	options.LongtimeError = longtimeError
-	return true, finish(vm.RunCompiledWithOptions(packed.Program, host, options), host)
+	return true, cliutil.Finish(vm.RunCompiledWithOptions(packed.Program, host, options), host)
 }
 
 func main() {
@@ -503,7 +397,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stdout, "gonako-cui v%s (%s/%s)\n", Version, runtime.GOOS, runtime.GOARCH)
 		return nil
 	case "run":
-		return runFile(args[1:], stdout, stderr, longtimeError)
+		return cliutil.RunFile(args[1:], stdout, stderr, longtimeError)
 	case "-e":
 		return runInline(args[1:], stdout, stderr, longtimeError)
 	case "build":
@@ -536,10 +430,10 @@ func run(args []string, stdout, stderr io.Writer) error {
 	}
 
 	if args[0] == "-" || strings.HasSuffix(args[0], ".nako3") || strings.HasSuffix(args[0], ".nako") {
-		return runFile(args, stdout, stderr, longtimeError)
+		return cliutil.RunFile(args, stdout, stderr, longtimeError)
 	}
 	if _, err := os.Stat(args[0]); err == nil {
-		return runFile(args, stdout, stderr, longtimeError)
+		return cliutil.RunFile(args, stdout, stderr, longtimeError)
 	}
 
 	fmt.Fprint(stderr, usage)

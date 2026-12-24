@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/kujirahand/nadesiko3go/internal/bundle"
+	"github.com/kujirahand/nadesiko3go/internal/cliutil"
 	"github.com/kujirahand/nadesiko3go/internal/doctest"
 	"github.com/kujirahand/nadesiko3go/internal/vm"
 )
@@ -246,7 +247,7 @@ func TestExistingDocTestTargetsSkipsMissingOptionalPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := existingDocTestTargets([]string{filepath.Join(dir, "manual"), existing})
+	got := cliutil.ExistingDocTestTargets([]string{filepath.Join(dir, "manual"), existing})
 	if len(got) != 1 || got[0] != existing {
 		t.Fatalf("existingDocTestTargets = %v, want [%s]", got, existing)
 	}
