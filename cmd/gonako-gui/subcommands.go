@@ -17,24 +17,16 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"maps"
 	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
-	"github.com/kujirahand/nadesiko3go/internal/bundle"
+	"github.com/kujirahand/nadesiko3go/internal/cliextra"
+	"github.com/kujirahand/nadesiko3go/internal/cligogen"
 	"github.com/kujirahand/nadesiko3go/internal/cliutil"
-	"github.com/kujirahand/nadesiko3go/internal/commanddiff"
 	"github.com/kujirahand/nadesiko3go/internal/commanddoc"
-	"github.com/kujirahand/nadesiko3go/internal/compat"
-	"github.com/kujirahand/nadesiko3go/internal/compiler"
-	"github.com/kujirahand/nadesiko3go/internal/doctest"
 	"github.com/kujirahand/nadesiko3go/internal/format"
-	"github.com/kujirahand/nadesiko3go/internal/gogen"
-	"github.com/kujirahand/nadesiko3go/internal/parser"
+	"github.com/kujirahand/nadesiko3go/internal/ir"
 	"github.com/kujirahand/nadesiko3go/internal/stdlib"
 	"github.com/kujirahand/nadesiko3go/internal/vm"
 )
@@ -344,93 +336,29 @@ func splitDocKeywords(args []string, valueFlags ...string) (keywords, rest []str
 	return keywords, rest
 }
 
-// splitSourceArg は値を持つフラグを飛ばして最初の位置引数を取り出す。
-func splitSourceArg(args []string, valueFlags ...string) (source string, rest []string) {
-	valueExpected := false
-	for _, a := range args {
-		switch {
-		case valueExpected:
-			valueExpected = false
-			rest = append(rest, a)
-		case strings.HasPrefix(a, "-"):
-			name := strings.TrimLeft(strings.Split(a, "=")[0], "-")
-			valueExpected = !strings.Contains(a, "=") && slices.Contains(valueFlags, name)
-			rest = append(rest, a)
-		case source == "":
-			source = a
-		default:
-			rest = append(rest, a)
-		}
-	}
-	return source, rest
-}
-
 // --- lint / format (エディタ内蔵の checkNakoSyntax / formatNakoCode を使う) ---
 
 func lintFileGUI(args []string, stdout io.Writer) error {
-	if len(args) != 1 {
-		return errors.New("文法チェックするファイルを1つ指定してください")
-	}
-	source := args[0]
-	code, err := os.ReadFile(source)
-	if err != nil {
-		return fmt.Errorf("ファイル『%s』を読み込めません: %w", source, err)
-	}
-	res := checkNakoSyntax(string(code), source, lintModeGonako)
-	if !res.OK {
-		return errors.New(res.Error)
-	}
-	fmt.Fprintf(stdout, "%s: 文法エラーはありません\n", source)
-	return nil
+	return cliextra.LintFile(args, stdout, func(code, source string) error {
+		res := checkNakoSyntax(code, source, lintModeGonako)
+		if !res.OK {
+			return errors.New(res.Error)
+		}
+		return nil
+	})
 }
 
 func formatFileGUI(args []string, stdout, stderr io.Writer) error {
-	flags := flag.NewFlagSet("format", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	force := flags.Bool("force", false, "結果をファイルへ書き戻す")
-	flags.BoolVar(force, "f", false, "結果をファイルへ書き戻す")
-	colon := flags.Bool("colon", false, "ブロックをコロン記法に書き換える")
-	source, rest := splitSourceArg(args)
-	if err := flags.Parse(rest); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
+	return cliextra.FormatFile(args, stdout, stderr, func(code, source string, colon bool) (string, error) {
+		res := formatNakoCode(code, source, colon, lintModeGonako)
+		if !res.OK {
+			if strings.Contains(res.Error, format.ErrStructureChanged.Error()) {
+				return "", format.ErrStructureChanged
+			}
+			return "", errors.New(res.Error)
 		}
-		return err
-	}
-	if source == "" && flags.NArg() > 0 {
-		source = flags.Arg(0)
-	}
-	if source == "" || flags.NArg() > 0 {
-		return errors.New("整形するファイルを1つ指定してください")
-	}
-	info, err := os.Stat(source)
-	if err != nil {
-		return fmt.Errorf("ファイル『%s』を読み込めません: %w", source, err)
-	}
-	code, err := os.ReadFile(source)
-	if err != nil {
-		return fmt.Errorf("ファイル『%s』を読み込めません: %w", source, err)
-	}
-	res := formatNakoCode(string(code), source, *colon, lintModeGonako)
-	if !res.OK {
-		if strings.Contains(res.Error, format.ErrStructureChanged.Error()) {
-			return fmt.Errorf("『%s』は%w", source, format.ErrStructureChanged)
-		}
-		return errors.New(res.Error)
-	}
-	if !*force {
-		fmt.Fprint(stdout, res.Formatted)
-		return nil
-	}
-	if res.Formatted == string(code) {
-		fmt.Fprintf(stdout, "%s: 変更はありません\n", source)
-		return nil
-	}
-	if err := cliutil.AtomicWriteFile(source, []byte(res.Formatted), info.Mode()); err != nil {
-		return fmt.Errorf("ファイル『%s』へ書き戻せません: %w", source, err)
-	}
-	fmt.Fprintf(stdout, "%s を整形しました\n", source)
-	return nil
+		return res.Formatted, nil
+	})
 }
 
 // --- doctest (gonako doctest と同じ。internal/doctest を使う) ---
@@ -438,205 +366,23 @@ func formatFileGUI(args []string, stdout, stderr io.Writer) error {
 var defaultDocTestTargetsGUI = []string{"manual/plugin_system", "manual/gonako", "testdata/doctest"}
 
 func runDocTestsGUI(args []string, stdout, stderr io.Writer) error {
-	flags := flag.NewFlagSet("doctest", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	max := flags.Int("max", 10, "失敗の詳細を表示する件数")
-	runtimePath := flags.String("runtime", "", "サンプルを実行するランタイムのパス")
-	subcommand := flags.String("subcommand", "", "ランタイムに渡すサブコマンド")
-	label := flags.String("label", "", "対象にする表示結果ラベル")
-	jsonOut := &cliutil.JSONFlag{}
-	flags.Var(jsonOut, "json", "失敗した結果をJSONで出力する")
-	usageFlag := flags.Bool("usage", false, "使い方を表示する")
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
-		return err
-	}
-	if *usageFlag {
-		fmt.Fprint(stdout, subcommandUsage["doctest"])
-		return nil
-	}
-	targets := flags.Args()
-	if len(targets) == 0 {
-		targets = cliutil.ExistingDocTestTargets(defaultDocTestTargetsGUI)
-	}
-	labels := doctest.DefaultLabels
-	if *label != "" {
-		labels = nil
-		for _, p := range strings.Split(*label, ",") {
-			if n := doctest.NormalizeLabel(p); n != "" {
-				labels = append(labels, n)
-			}
-		}
-	}
-	runOne := doctest.Run
-	if *runtimePath != "" {
-		resolved, err := exec.LookPath(*runtimePath)
-		if err != nil {
-			return fmt.Errorf("DocTestのランタイム『%s』が見つかりません: %w", *runtimePath, err)
-		}
-		if *subcommand != "" {
-			runOne = doctest.ExternalRunner(resolved, *subcommand)
-		} else {
-			runOne = doctest.ExternalRunner(resolved)
-		}
-	} else if *subcommand != "" {
-		return errors.New("--subcommand は --runtime と一緒に指定してください")
-	}
-	tests, err := doctest.CollectByLabel(targets, labels...)
-	if err != nil {
-		return fmt.Errorf("DocTest対象を読み込めません: %w", err)
-	}
-	if len(tests) == 0 {
-		if jsonOut.Enabled() {
-			return cliutil.WriteJSONReport(stdout, jsonOut.File(), "gonako-gui-doctest", 0, 0, 0, 0, nil)
-		}
-		fmt.Fprintln(stdout, "[DocTest] 対象のサンプルコードがありません。")
-		return nil
-	}
-	if !jsonOut.Enabled() {
-		fmt.Fprintf(stdout, "[DocTest] %d件のサンプルコードを実行します。\n", len(tests))
-	}
-	root, _ := os.Getwd()
-	shown, passed, skipped := 0, 0, 0
-	skipReasons := map[string]int{}
-	byReason := map[doctest.Failure]int{}
-	var jsonResults []doctest.JSONResult
-	for _, test := range tests {
-		result := runOne(test)
-		if result.Skipped {
-			skipped++
-			skipReasons[result.SkipReason]++
-			continue
-		}
-		if result.OK {
-			passed++
-			continue
-		}
-		byReason[doctest.Classify(result)]++
-		if jsonOut.Enabled() {
-			jsonResults = append(jsonResults, doctest.FormatJSONResult(test, result, root))
-		} else if *max == 0 || shown < *max {
-			shown++
-			fmt.Fprintln(stderr, doctest.FormatFailure(test, result, root))
-			fmt.Fprintln(stderr)
-		}
-	}
-	failed := len(tests) - passed - skipped
-	if jsonOut.Enabled() {
-		if err := cliutil.WriteJSONReport(stdout, jsonOut.File(), "gonako-gui-doctest", len(tests), passed, failed, skipped, jsonResults); err != nil {
-			return err
-		}
-		if failed > 0 {
-			return fmt.Errorf("DocTestが%d件失敗しました", failed)
-		}
-		return nil
-	}
-	if failed == 0 {
-		fmt.Fprintf(stdout, "[DocTest] %d件成功・%d件省略・失敗なし。\n", passed, skipped)
-		for _, reason := range slices.Sorted(maps.Keys(skipReasons)) {
-			fmt.Fprintf(stdout, "  %s: %d件\n", reason, skipReasons[reason])
-		}
-		return nil
-	}
-	if shown < failed {
-		fmt.Fprintf(stderr, "(ほか %d件の失敗は省略しました。--max 0 で全件表示します)\n\n", failed-shown)
-	}
-	fmt.Fprintf(stdout, "[DocTest] %d/%d件成功 (%.1f%%)\n", passed, len(tests), float64(passed)/float64(len(tests))*100)
-	if skipped > 0 {
-		fmt.Fprintf(stdout, "  省略: %d件\n", skipped)
-	}
-	for _, reason := range []doctest.Failure{doctest.FailMissingCommand, doctest.FailMismatch, doctest.FailSyntax, doctest.FailRuntime} {
-		if n := byReason[reason]; n > 0 {
-			fmt.Fprintf(stdout, "  %s: %d件\n", reason, n)
-		}
-	}
-	return fmt.Errorf("DocTestが%d件失敗しました", failed)
+	return cliutil.RunDocTests(args, stdout, stderr, cliutil.DocTestOptions{
+		DefaultTargets: defaultDocTestTargetsGUI, Usage: subcommandUsage["doctest"], Tool: "gonako-gui-doctest",
+		MaxHelp: "失敗の詳細を表示する件数", RuntimeHelp: "サンプルを実行するランタイムのパス",
+		SubcommandHelp: "ランタイムに渡すサブコマンド", LabelHelp: "対象にする表示結果ラベル", JSONHelp: "失敗した結果をJSONで出力する",
+	})
 }
 
 // --- build (gonako build の GUI版。土台は gonako-gui 自身) ---
 
 func buildBundleGUI(args []string, stdout, stderr io.Writer) error {
-	flags := flag.NewFlagSet("build", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	out := flags.String("out", "", "出力する実行ファイル名")
-	resource := flags.String("resource", "", "同梱するリソースのフォルダ")
-	runtimePath := flags.String("runtime", "", "土台にするランタイム")
-	list := flags.Bool("list", false, "同梱リソースの一覧を表示する")
-	includeSymlink := flags.Bool("include-symlink", false, "フォルダ外のシンボリックリンクも辿って梱包する")
-	source, rest := splitSourceArg(args, "out", "resource", "runtime")
-	if err := flags.Parse(rest); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
-		return err
+	// GUI命令を含むレジストリで梱包する。
+	compile := func(code, source string) (*ir.Program, error) {
+		return vm.CompileWithRegistry(code, source, stdlib.NewRegistry(guiPlugins()...))
 	}
-	if source == "" && flags.NArg() > 0 {
-		source = flags.Arg(0)
-	}
-	if *list {
-		if source == "" {
-			return errors.New("一覧を表示する実行ファイルを指定してください")
-		}
-		if flags.NArg() > 0 {
-			return fmt.Errorf("余分な引数があります: %s", flags.Arg(0))
-		}
-		packed, err := bundle.Open(source)
-		if err != nil {
-			return fmt.Errorf("バンドルを読み込めません: %w", err)
-		}
-		defer packed.Close()
-		fmt.Fprintf(stdout, "プログラム: %s\n", packed.Name)
-		resources := packed.Resources()
-		if len(resources) == 0 {
-			fmt.Fprintln(stdout, "同梱リソース: なし")
-		} else {
-			fmt.Fprintln(stdout, "同梱リソース:")
-			for _, r := range resources {
-				fmt.Fprintf(stdout, "  %s\n", r)
-			}
-		}
-		return nil
-	}
-	if source == "" || flags.NArg() > 0 {
-		return errors.New("固めるファイルを1つ指定してください")
-	}
-	code, err := os.ReadFile(source)
-	if err != nil {
-		return fmt.Errorf("ファイル『%s』を読み込めません: %w", source, err)
-	}
-	// 梱包アプリは gonako-gui のレジストリ (GUI命令を含む) で実行されるので、
-	// コンパイルも同じレジストリで行う。
-	registry := stdlib.NewRegistry(guiPlugins()...)
-	prog, err := vm.CompileWithRegistry(string(code), source, registry)
-	if err != nil {
-		return err
-	}
-	if *runtimePath == "" {
-		self, err := os.Executable()
-		if err != nil {
-			return fmt.Errorf("ランタイムの場所が分かりません: %w", err)
-		}
-		*runtimePath = self
-	}
-	if *out == "" {
-		*out = cliutil.DefaultOutputName(source, *runtimePath)
-	}
-	outAbs, err := filepath.Abs(*out)
-	if err != nil {
-		return fmt.Errorf("出力パスを解決できません: %w", err)
-	}
-	skip := map[string]bool{outAbs: true}
-	if err := bundle.BuildSpec(*out, *runtimePath, bundle.Spec{
-		Kind: bundle.KindProgram, Program: prog, Name: source,
-		ResourceDir: *resource, IncludeSymlink: *includeSymlink, Skip: skip,
-		Warn: func(format string, a ...any) { fmt.Fprintf(stderr, "警告: "+format+"\n", a...) },
-	}); err != nil {
-		return err
-	}
-	fmt.Fprintf(stdout, "%s を作りました\n", *out)
-	return nil
+	return cliutil.BuildBundle(args, stdout, stderr, compile, cliutil.BundleOptions{
+		ListHelp: "同梱リソースの一覧を表示する", SymlinkHelp: "フォルダ外のシンボリックリンクも辿って梱包する", StrictList: true,
+	})
 }
 
 // --- gengo (gonako gengo と同じ。internal/gogen を使う) ---
@@ -644,146 +390,15 @@ func buildBundleGUI(args []string, stdout, stderr io.Writer) error {
 var defaultGoGenPluginsGUI = []string{"nodelib", "csvlib", "mathlib", "tomllib", "inilib", "sqlitelib", "officelib", "pdflib", "imagelib"}
 
 func genGoGUI(args []string, stdout, stderr io.Writer) error {
-	flags := flag.NewFlagSet("gengo", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	out := flags.String("out", "", "出力するGoソースファイル名")
-	pluginList := flags.String("plugins", strings.Join(defaultGoGenPluginsGUI, ","), "生成コードに含めるプラグイン")
-	pkgName := flags.String("package", "main", "生成するGoソースのパッケージ名")
-	source, rest := splitSourceArg(args, "out", "plugins", "package")
-	if err := flags.Parse(rest); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
-		return err
-	}
-	if source == "" && flags.NArg() > 0 {
-		source = flags.Arg(0)
-	}
-	if source == "" || flags.NArg() > 0 {
-		return errors.New("Go変換するファイルを1つ指定してください")
-	}
-	var plugins []string
-	if *pluginList != "" {
-		plugins = strings.Split(*pluginList, ",")
-	}
-	registry, err := gogen.BuildRegistry(plugins)
-	if err != nil {
-		return err
-	}
-	code, err := os.ReadFile(source)
-	if err != nil {
-		return fmt.Errorf("ファイル『%s』を読み込めません: %w", source, err)
-	}
-	tree, err := parser.ParseSource(string(code), source, registry.FuncList())
-	if err != nil {
-		return err
-	}
-	prog, err := compiler.Compile(tree, source, registry)
-	if err != nil {
-		return err
-	}
-	src, err := gogen.Generate(prog, gogen.Options{Package: *pkgName, Plugins: plugins})
-	if err != nil {
-		return err
-	}
-	if *out == "" {
-		*out = strings.TrimSuffix(filepath.Base(source), filepath.Ext(source)) + ".go"
-	}
-	if err := os.WriteFile(*out, src, 0o644); err != nil {
-		return fmt.Errorf("出力ファイル『%s』を書き出せません: %w", *out, err)
-	}
-	fmt.Fprintf(stdout, "%s を作りました\n", *out)
-	return nil
+	return cligogen.Generate(args, stdout, stderr, defaultGoGenPluginsGUI, "生成コードに含めるプラグイン", false)
 }
 
 // --- install (gonako install の GUI版。起動は gonako-gui run 経由) ---
 
 func installScriptGUI(args []string, stdout, stderr io.Writer) error {
-	flags := flag.NewFlagSet("install", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	binDir := flags.String("bin", "bin", "起動用スクリプトの配置先")
-	name := flags.String("name", "", "コマンド名")
-	runtimePath := flags.String("runtime", "", "使用する gonako-gui")
-	force := flags.Bool("force", false, "既存ファイルを置き換える")
-	source, rest := splitSourceArg(args, "bin", "name", "runtime")
-	if err := flags.Parse(rest); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
-		return err
-	}
-	if source == "" || len(flags.Args()) != 0 {
-		return errors.New("installにはソースファイルを1つ指定してください")
-	}
-	ext := filepath.Ext(source)
-	if ext != ".nako3" && ext != ".nako" {
-		return errors.New("installの対象は.nako3または.nakoファイルです")
-	}
-	source, err := filepath.Abs(source)
-	if err != nil {
-		return err
-	}
-	info, err := os.Stat(source)
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return errors.New("installの対象は通常のファイルです")
-	}
-	if *name == "" {
-		*name = "gonako-gui-" + strings.TrimSuffix(filepath.Base(source), ext)
-	}
-	if *name == "." || *name == ".." || strings.ContainsAny(*name, "/\\\r\n\x00") {
-		return errors.New("コマンド名にはパスや改行を指定できません")
-	}
-	if *runtimePath == "" {
-		*runtimePath, err = os.Executable()
-		if err != nil {
-			return err
-		}
-	}
-	*runtimePath, err = filepath.Abs(*runtimePath)
-	if err != nil {
-		return err
-	}
-	if info, err := os.Stat(*runtimePath); err != nil || !info.Mode().IsRegular() {
-		return fmt.Errorf("ランタイム『%s』が見つかりません", *runtimePath)
-	}
-	script, suffix := installedScriptGUI(source, *runtimePath, runtime.GOOS)
-	if err := os.MkdirAll(*binDir, 0o755); err != nil {
-		return err
-	}
-	output := filepath.Join(*binDir, *name+suffix)
-	if !*force {
-		file, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o755)
-		if err != nil {
-			return fmt.Errorf("起動用ファイルを作成できません（上書きは--force）: %w", err)
-		}
-		_, writeErr := io.WriteString(file, script)
-		modeErr := file.Chmod(0o755)
-		closeErr := file.Close()
-		if err := errors.Join(writeErr, modeErr, closeErr); err != nil {
-			os.Remove(output)
-			return err
-		}
-	} else {
-		file, err := os.CreateTemp(*binDir, ".gonako-gui-install-*")
-		if err != nil {
-			return err
-		}
-		defer os.Remove(file.Name())
-		_, writeErr := io.WriteString(file, script)
-		modeErr := file.Chmod(0o755)
-		closeErr := file.Close()
-		if err := errors.Join(writeErr, modeErr, closeErr); err != nil {
-			return err
-		}
-		if err := os.Rename(file.Name(), output); err != nil {
-			return err
-		}
-	}
-	fmt.Fprintf(stdout, "起動用ファイルを配置しました: %s\n", output)
-	return nil
+	return cliextra.InstallScript(args, stdout, stderr, cliextra.InstallOptions{
+		NameHelp: "コマンド名", RuntimeHelp: "使用する gonako-gui", NamePrefix: "gonako-gui-", TempPattern: ".gonako-gui-install-*", Script: installedScriptGUI,
+	})
 }
 
 // installedScriptGUI は gonako-gui run で起動するスクリプトを作る。
@@ -809,25 +424,7 @@ func runCompatGUI(args []string, stdout, stderr io.Writer) error {
 	}
 	switch args[0] {
 	case "run":
-		flags := flag.NewFlagSet("compat run", flag.ContinueOnError)
-		flags.SetOutput(stderr)
-		casesDir := flags.String("cases", "./testdata/compat/cases", "compat case JSONのディレクトリ")
-		outDir := flags.String("out", "./out", "結果JSONの出力ディレクトリ")
-		if err := flags.Parse(args[1:]); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return nil
-			}
-			return err
-		}
-		if flags.NArg() != 0 {
-			return fmt.Errorf("余分な引数があります: %s", flags.Arg(0))
-		}
-		summary, err := compat.Run(*casesDir, *outDir)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(stdout, "%dグループ・%dケースを実行し、結果を%sへ出力しました\n", summary.Groups, summary.Cases, *outDir)
-		return nil
+		return cliutil.RunCompat(args[1:], stdout, stderr)
 	case "commands":
 		return runCommandDiffGUI(args[1:], stdout, stderr)
 	}
@@ -835,53 +432,5 @@ func runCompatGUI(args []string, stdout, stderr io.Writer) error {
 }
 
 func runCommandDiffGUI(args []string, stdout, stderr io.Writer) error {
-	flags := flag.NewFlagSet("compat commands", flag.ContinueOnError)
-	flags.SetOutput(stderr)
-	source := flags.String("source", "./nadesiko3/doc/command_list.json", "本家のcommand_list.json")
-	sourceRef := flags.String("source-ref", "", "比較元のコミットID")
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
-		return err
-	}
-	if flags.NArg() != 0 {
-		return fmt.Errorf("余分な引数があります: %s", flags.Arg(0))
-	}
-	f, err := os.Open(*source)
-	if err != nil {
-		return fmt.Errorf("比較元を開けません: %w", err)
-	}
-	defer f.Close()
-	report, err := commanddiff.Compare(f, stdlib.ParserFuncList())
-	if err != nil {
-		return err
-	}
-	ref := *sourceRef
-	if ref == "" {
-		ref = findGitRevisionGUI(*source)
-	}
-	commanddiff.WriteText(stdout, *source, ref, report)
-	return nil
-}
-
-func findGitRevisionGUI(source string) string {
-	dir, err := filepath.Abs(filepath.Dir(source))
-	if err != nil {
-		return ""
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-			out, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output()
-			if err == nil {
-				return strings.TrimSpace(string(out))
-			}
-			return ""
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return ""
-		}
-		dir = parent
-	}
+	return cliextra.RunCommandDiff(args, stdout, stderr, "比較元のコミットID")
 }
