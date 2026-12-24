@@ -14,7 +14,6 @@ import (
 
 	"github.com/kujirahand/nadesiko3go/internal/ast"
 	"github.com/kujirahand/nadesiko3go/internal/bundle"
-	"github.com/kujirahand/nadesiko3go/internal/compiler"
 	"github.com/kujirahand/nadesiko3go/internal/csvlib"
 	"github.com/kujirahand/nadesiko3go/internal/inilib"
 	"github.com/kujirahand/nadesiko3go/internal/ir"
@@ -182,11 +181,7 @@ func CompileProgram(code, filename string) (*ir.Program, error) {
 // 解決基準にも使う。表示名だけを短くしても include の基準が失われ
 // ないようにするための入口で、GUI のフォルダ変換が使う（#351）。
 func CompileProgramFile(code, filename, sourcePath string) (*ir.Program, error) {
-	tree, err := ParseProgramFile(code, filename, sourcePath)
-	if err != nil {
-		return nil, err
-	}
-	return compiler.Compile(tree, filename, runtimeRegistry())
+	return CompileWithRegistryFile(code, filename, sourcePath, runtimeRegistry())
 }
 
 // ParseProgram はプログラムをコンパイルせず、構文木に解析するだけを行う。
@@ -223,25 +218,14 @@ func RunCompiled(prog *ir.Program, h *CUIHost) error {
 // CUI実行の流儀として RealSleep は常に有効にする。
 func RunCompiledWithOptions(prog *ir.Program, h *CUIHost, opts Options) error {
 	opts.RealSleep = true
-	machine := New(prog, runtimeRegistry(), h, opts)
-	runErr := machine.Run()
-	// 一回限りの実行なので、正常・異常どちらの終了でも環境を退役させ、
-	// 閉じ忘れた接続などを解放する（#363）。実行エラーがあればそちらを優先する。
-	if closeErr := machine.Close(); runErr == nil {
-		runErr = closeErr
-	}
-	return runErr
+	return runOnce(prog, runtimeRegistry(), h, opts)
 }
 
 // RunWithHost compiles and runs a program against any host, which the doctest
 // runner uses to collect the output instead of printing it.
 func RunWithHost(code, filename string, h Host) error {
 	registry := runtimeRegistry()
-	tree, err := parser.ParseSource(code, filename, registry.FuncList())
-	if err != nil {
-		return err
-	}
-	prog, err := compiler.Compile(tree, filename, registry)
+	prog, err := CompileWithRegistryFile(code, filename, "", registry)
 	if err != nil {
 		return err
 	}
@@ -249,13 +233,7 @@ func RunWithHost(code, filename string, h Host) error {
 	// 本家のcnako DocTestは同期実行の終了時点で比較し、予約した
 	// setTimeoutの完了までは待たない。同じ境界で表示ログを比較する。
 	options.DrainPendingCallbacks = false
-	machine := New(prog, registry, h, options)
-	runErr := machine.Run()
-	// 一回限りの実行なので、終了時に環境を退役させる（#363）。
-	if closeErr := machine.Close(); runErr == nil {
-		runErr = closeErr
-	}
-	return runErr
+	return runOnce(prog, registry, h, options)
 }
 
 var defaultPlugins = []stdlib.Plugin{

@@ -6,8 +6,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/kujirahand/nadesiko3go/internal/compiler"
-	"github.com/kujirahand/nadesiko3go/internal/parser"
 	"github.com/kujirahand/nadesiko3go/internal/stdlib"
 	"github.com/kujirahand/nadesiko3go/internal/value"
 )
@@ -75,11 +73,7 @@ const VarPrefix = "main__"
 // back as *errs.NakoError.
 func RunSource(code, filename string, wantVars []string) (*Result, error) {
 	registry := stdlib.NewRegistry()
-	tree, err := parser.ParseSource(code, filename, registry.FuncList())
-	if err != nil {
-		return nil, err
-	}
-	prog, err := compiler.Compile(tree, filename, registry)
+	prog, err := CompileWithRegistryFile(code, filename, "", registry)
 	if err != nil {
 		return nil, err
 	}
@@ -91,8 +85,5 @@ func RunSource(code, filename string, wantVars []string) (*Result, error) {
 	if closeErr := machine.Close(); runErr == nil {
 		runErr = closeErr
 	}
-	if runErr != nil {
-		return result, runErr
-	}
-	return result, nil
+	return result, runErr
 }

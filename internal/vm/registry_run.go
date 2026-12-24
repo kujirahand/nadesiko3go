@@ -25,11 +25,18 @@ func RunWithHostAndRegistryOptions(code, filename string, registry *stdlib.Regis
 	if err != nil {
 		return err
 	}
+	return runOnce(prog, registry, h, options)
+}
+
+// runOnce はコンパイル済みの IR を一回限り実行する、Run 系入口の共通中核。
+// オプションは渡されたものをそのまま使う（RealSleep の強制などは呼び出し側で行う）。
+func runOnce(prog *ir.Program, registry *stdlib.Registry, h Host, options Options) error {
 	machine := New(prog, registry, h, options)
 	runErr := machine.Run()
 	// 一回限りの実行なので、終了時に環境を退役させ、閉じ忘れた接続などを
-	// 解放する（#363）。プラグインの状態（開いた接続など）を実行をまたいで
-	// 保持したい場合は、この入口ではなく VM を保持する実行形態を使うこと。
+	// 解放する（#363）。実行エラーがあればそちらを優先する。プラグインの
+	// 状態（開いた接続など）を実行をまたいで保持したい場合は、この入口では
+	// なく VM を保持する実行形態を使うこと。
 	if closeErr := machine.Close(); runErr == nil {
 		runErr = closeErr
 	}
