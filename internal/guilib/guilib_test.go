@@ -68,6 +68,61 @@ func TestGuilibPlugin(t *testing.T) {
 	}
 }
 
+// TestParseWindowConfigAliasesAndDefaults は parseWindowConfig の
+// 日本語/英語キーの別名処理と既定値を固定する（#606 #15）。
+func TestParseWindowConfigAliasesAndDefaults(t *testing.T) {
+	defaults := windowConfig{title: "なでしこ3", width: 960, height: 640, debug: false}
+
+	// 空の辞書・辞書でない値は既定値のまま
+	if cfg := parseWindowConfig(value.DictValue(value.NewDict())); cfg != defaults {
+		t.Errorf("empty dict = %+v, want %+v", cfg, defaults)
+	}
+	if cfg := parseWindowConfig(value.String("x")); cfg != defaults {
+		t.Errorf("non-dict = %+v, want %+v", cfg, defaults)
+	}
+
+	// 英語キーだけでも読める
+	en := value.NewDict()
+	en.Set("title", value.String("App"))
+	en.Set("size", value.ArrayValue(value.NewArray(value.Number(1024), value.Number(768))))
+	en.Set("debug", value.Bool(true))
+	if cfg := parseWindowConfig(value.DictValue(en)); cfg != (windowConfig{title: "App", width: 1024, height: 768, debug: true}) {
+		t.Errorf("english keys = %+v", cfg)
+	}
+
+	// 日本語キーが英語キーより優先される。幅はサイズの後で上書きする
+	both := value.NewDict()
+	both.Set("タイトル", value.String("日本語"))
+	both.Set("title", value.String("English"))
+	both.Set("サイズ", value.ArrayValue(value.NewArray(value.Number(800), value.Number(600))))
+	both.Set("size", value.ArrayValue(value.NewArray(value.Number(111), value.Number(222))))
+	both.Set("幅", value.Number(500))
+	both.Set("width", value.Number(400))
+	both.Set("デバッグ", value.Bool(false))
+	both.Set("debug", value.Bool(true))
+	if cfg := parseWindowConfig(value.DictValue(both)); cfg != (windowConfig{title: "日本語", width: 500, height: 600, debug: false}) {
+		t.Errorf("japanese priority = %+v", cfg)
+	}
+
+	// 無効な値は無視され既定値が残る
+	invalid := value.NewDict()
+	invalid.Set("幅", value.Number(0))
+	invalid.Set("高さ", value.Number(-5))
+	invalid.Set("サイズ", value.String("not-array"))
+	if cfg := parseWindowConfig(value.DictValue(invalid)); cfg != defaults {
+		t.Errorf("invalid values = %+v, want %+v", cfg, defaults)
+	}
+
+	// サイズは要素ごとに有効なものだけが反映される
+	partial := value.NewDict()
+	partial.Set("サイズ", value.ArrayValue(value.NewArray(value.Number(700), value.String("x"))))
+	want := defaults
+	want.width = 700
+	if cfg := parseWindowConfig(value.DictValue(partial)); cfg != want {
+		t.Errorf("partial size = %+v, want %+v", cfg, want)
+	}
+}
+
 func TestAdditionalDOMPartCommands(t *testing.T) {
 	screen := NewScreen()
 	registry := stdlib.NewRegistry(NewWithScreen(screen))
