@@ -16,18 +16,18 @@ import (
 	"github.com/kujirahand/nadesiko3go/internal/value"
 )
 
-func encodingCommands(m map[string]command) {
-	m["文字コード変換サポート判定"] = command{
-		josi: [][]string{{"の", "を"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+func encodingCommands(m map[string]stdlib.Command) {
+	m["文字コード変換サポート判定"] = stdlib.Command{
+		Josi: [][]string{{"の", "を"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			enc := findEncoding(str(a, 0))
 			return value.Bool(enc != nil), nil
 		},
 	}
 
-	m["SJIS変換"] = command{
-		josi: [][]string{{"に", "へ", "を"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["SJIS変換"] = stdlib.Command{
+		Josi: [][]string{{"に", "へ", "を"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			text := str(a, 0)
 			encoded, err := encodeString(text, japanese.ShiftJIS)
 			if err != nil {
@@ -37,9 +37,9 @@ func encodingCommands(m map[string]command) {
 		},
 	}
 
-	m["SJIS取得"] = command{
-		josi: [][]string{{"から", "を", "で"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["SJIS取得"] = stdlib.Command{
+		Josi: [][]string{{"から", "を", "で"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			bytes := toBytes(stdlib.Arg(a, 0))
 			decoded, err := decodeBytes(bytes, japanese.ShiftJIS)
 			if err != nil {
@@ -49,9 +49,9 @@ func encodingCommands(m map[string]command) {
 		},
 	}
 
-	m["SJISファイル読"] = command{
-		josi: [][]string{{"を", "から"}},
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["SJISファイル読"] = stdlib.Command{
+		Josi: [][]string{{"を", "から"}},
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			name := str(a, 0)
 			var data []byte
 			var ok bool
@@ -70,10 +70,10 @@ func encodingCommands(m map[string]command) {
 		},
 	}
 
-	m["SJISファイル保存"] = command{
-		josi:       [][]string{{"を"}, {"へ", "に"}},
-		returnNone: true,
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["SJISファイル保存"] = stdlib.Command{
+		Josi:       [][]string{{"を"}, {"へ", "に"}},
+		ReturnNone: true,
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			text := str(a, 0)
 			dst := str(a, 1)
 			data, err := encodeString(text, japanese.ShiftJIS)
@@ -87,9 +87,9 @@ func encodingCommands(m map[string]command) {
 		},
 	}
 
-	m["EUCファイル読"] = command{
-		josi: [][]string{{"を", "から"}},
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["EUCファイル読"] = stdlib.Command{
+		Josi: [][]string{{"を", "から"}},
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			name := str(a, 0)
 			var data []byte
 			var ok bool
@@ -108,10 +108,10 @@ func encodingCommands(m map[string]command) {
 		},
 	}
 
-	m["EUCファイル保存"] = command{
-		josi:       [][]string{{"を"}, {"へ", "に"}},
-		returnNone: true,
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["EUCファイル保存"] = stdlib.Command{
+		Josi:       [][]string{{"を"}, {"へ", "に"}},
+		ReturnNone: true,
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			text := str(a, 0)
 			dst := str(a, 1)
 			data, err := encodeString(text, japanese.EUCJP)
@@ -125,9 +125,9 @@ func encodingCommands(m map[string]command) {
 		},
 	}
 
-	m["エンコーディング変換"] = command{
-		josi: [][]string{{"を"}, {"へ", "で"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["エンコーディング変換"] = stdlib.Command{
+		Josi: [][]string{{"を"}, {"へ", "で"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			text := str(a, 0)
 			codeName := str(a, 1)
 			enc := findEncoding(codeName)
@@ -142,9 +142,9 @@ func encodingCommands(m map[string]command) {
 		},
 	}
 
-	m["エンコーディング取得"] = command{
-		josi: [][]string{{"を"}, {"から", "で"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["エンコーディング取得"] = stdlib.Command{
+		Josi: [][]string{{"を"}, {"から", "で"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			bytes := toBytes(stdlib.Arg(a, 0))
 			codeName := str(a, 1)
 			enc := findEncoding(codeName)

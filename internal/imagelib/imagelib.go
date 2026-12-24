@@ -46,86 +46,74 @@ type Plugin struct {
 
 func New() *Plugin { return &Plugin{images: map[int64]*canvas{}, store: nextImageStore.Add(1)} }
 
-type command struct {
-	josi       [][]string
-	returnNone bool
-	fn         stdlib.Impl
-}
-
 func (p *Plugin) FuncList() lexer.FuncList {
 	list := lexer.FuncList{}
-	for name, cmd := range p.commands() {
-		list[name] = &lexer.FuncItem{Name: name, Type: "func", Josi: cmd.josi, Pure: false, ReturnNone: cmd.returnNone}
-	}
+	stdlib.AddCommands(list, p.commands(), false)
 	return list
 }
 
 func (p *Plugin) Impls() map[string]stdlib.Impl {
-	out := map[string]stdlib.Impl{}
-	for name, cmd := range p.commands() {
-		out[name] = cmd.fn
-	}
-	return out
+	return stdlib.CommandImpls(p.commands())
 }
 
-func (p *Plugin) commands() map[string]command {
-	return map[string]command{
+func (p *Plugin) commands() map[string]stdlib.Command {
+	return map[string]stdlib.Command{
 		"画像新規作成": { // @指定サイズ [幅, 高さ] の新しいRGBA画像キャンバスを作成する // @がぞうしんきさくせい
-			josi: [][]string{{"の", "で"}}, fn: p.create,
+			Josi: [][]string{{"の", "で"}}, Fn: p.create,
 		},
 		"画像開": { // @画像ファイル (PNG/JPEG/GIF) を読み込んでキャンバスを作成する // @がぞうひらく
-			josi: [][]string{{"を", "の", "から"}}, fn: p.open,
+			Josi: [][]string{{"を", "の", "から"}}, Fn: p.open,
 		},
 		"画像切替": { // @操作対象の画像をハンドルで切り替える // @がぞうきりかえ
-			josi: [][]string{{"に", "へ"}}, returnNone: true, fn: p.selectImage,
+			Josi: [][]string{{"に", "へ"}}, ReturnNone: true, Fn: p.selectImage,
 		},
 		"画像保存": { // @現在の画像をPNG/JPEGファイルへ保存する // @がぞうほぞん
-			josi: [][]string{{"へ", "に"}}, returnNone: true, fn: p.save,
+			Josi: [][]string{{"へ", "に"}}, ReturnNone: true, Fn: p.save,
 		},
 		"画像背景色設定": { // @現在の画像全体を指定色で塗りつぶす // @がぞうはいけいしょくせってい
-			josi: [][]string{{"に", "へ", "で"}}, returnNone: true, fn: p.fill,
+			Josi: [][]string{{"に", "へ", "で"}}, ReturnNone: true, Fn: p.fill,
 		},
 		"画像点設定": { // @画像上の指定座標 [X, Y] に指定色でドットを打つ // @がぞうてんせってい
-			josi: [][]string{{"を"}, {"に", "へ"}}, returnNone: true, fn: p.setPixel,
+			Josi: [][]string{{"を"}, {"に", "へ"}}, ReturnNone: true, Fn: p.setPixel,
 		},
 		"画像点取得": { // @画像上の指定座標 [X, Y] の色を取得して返す // @がぞうてんしゅとく
-			josi: [][]string{{"の", "から"}}, fn: p.getPixel,
+			Josi: [][]string{{"の", "から"}}, Fn: p.getPixel,
 		},
 		"画像線描画": { // @画像上に開始座標から終了座標まで直線を指定色で描画する // @がぞうせんびょうが
-			josi: [][]string{{"を"}, {"で"}}, returnNone: true, fn: p.line,
+			Josi: [][]string{{"を"}, {"で"}}, ReturnNone: true, Fn: p.line,
 		},
 		"画像矩形描画": { // @画像上の指定矩形 [X, Y, 幅, 高さ] を指定色で塗りつぶす // @がぞうくけいびょうが
-			josi: [][]string{{"を"}, {"で"}}, returnNone: true, fn: p.rect,
+			Josi: [][]string{{"を"}, {"で"}}, ReturnNone: true, Fn: p.rect,
 		},
 		"画像円描画": { // @画像上の指定中心座標と半径で円を指定色で描画する // @がぞうえんびょうが
-			josi: [][]string{{"を"}, {"で"}}, returnNone: true, fn: p.circle,
+			Josi: [][]string{{"を"}, {"で"}}, ReturnNone: true, Fn: p.circle,
 		},
 		"画像文字描画": { // @画像上の指定位置にテキストを描画する // @がぞうもじびょうが
-			josi: [][]string{{"を"}, {"で"}}, returnNone: true, fn: p.text,
+			Josi: [][]string{{"を"}, {"で"}}, ReturnNone: true, Fn: p.text,
 		},
 		"画像リサイズ": { // @現在の画像を指定サイズ [幅, 高さ] に拡大縮小する // @がぞうりさいず
-			josi: [][]string{{"に", "へ"}}, returnNone: true, fn: p.resize,
+			Josi: [][]string{{"に", "へ"}}, ReturnNone: true, Fn: p.resize,
 		},
 		"画像色置換": { // @現在の画像の指定色を別の色に置換して置換したピクセル数を返す // @がぞうしょくちかん
-			josi: [][]string{{"を"}, {"に", "へ"}}, fn: p.replaceColor,
+			Josi: [][]string{{"を"}, {"に", "へ"}}, Fn: p.replaceColor,
 		},
 		"画像色一括置換": { // @現在の画像の複数色を辞書の変換表で一括置換して置換したピクセル数を返す // @がぞうしょくいっかつちかん
-			josi: [][]string{{"で"}}, fn: p.replaceColors,
+			Josi: [][]string{{"で"}}, Fn: p.replaceColors,
 		},
 		"画像幅取得": { // @現在の画像の幅をピクセル単位で返す // @がぞうはばしゅとく
-			fn: p.width,
+			Fn: p.width,
 		},
 		"画像高取得": { // @現在の画像の高さをピクセル単位で返す // @がぞうたかしゅとく
-			fn: p.height,
+			Fn: p.height,
 		},
 		"画像高さ取得": { // @現在の画像の高さをピクセル単位で返す(『画像高取得』の別名) // @がぞうたかさしゅとく
-			fn: p.height,
+			Fn: p.height,
 		},
 		"画像閉": { // @現在の画像のハンドルを閉じる // @がぞうとじる
-			returnNone: true, fn: p.close,
+			ReturnNone: true, Fn: p.close,
 		},
 		"スクリーンショット撮影": { // @画面全体または指定タイトルを含むウィンドウを撮影して画像ハンドルを返す // @すくりーんしょっとさつえい
-			josi: [][]string{{"を"}}, fn: p.screenshot,
+			Josi: [][]string{{"を"}}, Fn: p.screenshot,
 		},
 	}
 }

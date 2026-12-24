@@ -108,17 +108,17 @@ func TestKeyCommandsRegistered(t *testing.T) {
 	if !ok {
 		t.Fatal("命令『キー送信』が登録されていません")
 	}
-	if len(c.josi) != 2 {
-		t.Fatalf("助詞は2組であるべきです: %v", c.josi)
+	if len(c.Josi) != 2 {
+		t.Fatalf("助詞は2組であるべきです: %v", c.Josi)
 	}
-	if c.fn == nil {
+	if c.Fn == nil {
 		t.Fatal("実装が登録されていません")
 	}
 	// 第1引数は送信内容（必須）、第2引数がウィンドウタイトル。
 	// 省略された引数は空文字列になるため、空の送信内容と区別できるよう
 	// 必須の送信内容を先に置いている。
-	if !containsParticle(c.josi[0], "を") || !containsParticle(c.josi[1], "に") {
-		t.Fatalf("助詞の順序が想定と違います: %v", c.josi)
+	if !containsParticle(c.Josi[0], "を") || !containsParticle(c.Josi[1], "に") {
+		t.Fatalf("助詞の順序が想定と違います: %v", c.Josi)
 	}
 }
 

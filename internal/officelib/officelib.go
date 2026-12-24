@@ -39,91 +39,79 @@ type Plugin struct {
 
 func New() *Plugin { return &Plugin{books: map[int64]*workbook{}} }
 
-type command struct {
-	josi       [][]string
-	returnNone bool
-	fn         stdlib.Impl
-}
-
 func (p *Plugin) FuncList() lexer.FuncList {
 	list := lexer.FuncList{
 		"OFFICEバージョン": {Name: "OFFICEバージョン", Type: "const", Value: officeVersion}, // @Office命令プラグインの版を表す文字列定数です // @OFFICEバージョン
 	}
-	for name, cmd := range p.commands() {
-		list[name] = &lexer.FuncItem{Name: name, Type: "func", Josi: cmd.josi, Pure: false, ReturnNone: cmd.returnNone}
-	}
+	stdlib.AddCommands(list, p.commands(), false)
 	return list
 }
 
 func (p *Plugin) Impls() map[string]stdlib.Impl {
-	out := map[string]stdlib.Impl{}
-	for name, cmd := range p.commands() {
-		out[name] = cmd.fn
-	}
-	return out
+	return stdlib.CommandImpls(p.commands())
 }
 
-func (p *Plugin) commands() map[string]command {
-	return map[string]command{
+func (p *Plugin) commands() map[string]stdlib.Command {
+	return map[string]stdlib.Command{
 		"エクセル新規ブック": { // @新規Excelブックオブジェクトを作成してハンドルを返す // @えくせるしんきぶっく
-			fn: p.newBook,
+			Fn: p.newBook,
 		},
 		"エクセル開": { // @指定パスのExcelブックを開いてハンドルを返す // @えくせるひらく
-			josi: [][]string{{"を", "の", "から"}}, fn: p.open,
+			Josi: [][]string{{"を", "の", "から"}}, Fn: p.open,
 		},
 		"エクセル保存": { // @現在のアクティブExcelブックを指定パスへ保存する // @えくせるほぞん
-			josi: [][]string{{"へ", "に"}}, returnNone: true, fn: p.save,
+			Josi: [][]string{{"へ", "に"}}, ReturnNone: true, Fn: p.save,
 		},
 		"エクセルCSV保存": { // @現在のアクティブシートをCSV形式で指定パスへ保存する // @えくせるCSVほぞん
-			josi: [][]string{{"へ", "に"}}, returnNone: true, fn: p.saveCSV,
+			Josi: [][]string{{"へ", "に"}}, ReturnNone: true, Fn: p.saveCSV,
 		},
 		"エクセル閉": { // @現在のアクティブExcelブックのハンドルを閉じる // @えくせるとじる
-			returnNone: true, fn: p.close,
+			ReturnNone: true, Fn: p.close,
 		},
 		"エクセルブック切替": { // @操作対象のExcelブックをハンドルで切り替える // @えくせるぶっくきりかえ
-			josi: [][]string{{"に", "へ"}}, returnNone: true, fn: p.switchBook,
+			Josi: [][]string{{"に", "へ"}}, ReturnNone: true, Fn: p.switchBook,
 		},
 		"エクセル新規シート": { // @現在のExcelブックに新しいシートを追加する // @えくせるしんきしーと
-			josi: [][]string{{"の", "で"}}, fn: p.newSheet,
+			Josi: [][]string{{"の", "で"}}, Fn: p.newSheet,
 		},
 		"エクセルシート取得": { // @現在のExcelブックの指定名シートを操作対象として取得する // @えくせるしーとしゅとく
-			josi: [][]string{{"の"}}, fn: p.getSheet,
+			Josi: [][]string{{"の"}}, Fn: p.getSheet,
 		},
 		"エクセルシート注目": { // @現在のExcelブックの指定名シートをアクティブシートに切り替える // @えくせるしーとちゅうもく
-			josi: [][]string{{"の", "に", "を"}}, fn: p.selectSheet,
+			Josi: [][]string{{"の", "に", "を"}}, Fn: p.selectSheet,
 		},
 		"エクセルセル設定": { // @指定シートのセル位置（例: 'A1'）に値を書き込む // @えくせるせるせってい
-			josi: [][]string{{"へ", "に"}, {"を"}}, returnNone: true, fn: p.setCell,
+			Josi: [][]string{{"へ", "に"}, {"を"}}, ReturnNone: true, Fn: p.setCell,
 		},
 		"エクセル設定": { // @指定シートのセル位置（例: 'A1'）に値を書き込む(『エクセルセル設定』の別名) // @えくせるせってい
-			josi: [][]string{{"へ", "に"}, {"を"}}, returnNone: true, fn: p.setCell,
+			Josi: [][]string{{"へ", "に"}, {"を"}}, ReturnNone: true, Fn: p.setCell,
 		},
 		"エクセル一括設定": { // @指定範囲（例: 'A1' から 'C10'）に2次元配列の値を一括設定する // @えくせるいっかつせってい
-			josi: [][]string{{"へ", "に"}, {"を"}}, returnNone: true, fn: p.setRange,
+			Josi: [][]string{{"へ", "に"}, {"を"}}, ReturnNone: true, Fn: p.setRange,
 		},
 		"エクセルセル取得": { // @指定セル位置（例: 'A1'）の値を取得して返す // @えくせるせるしゅとく
-			josi: [][]string{{"から", "を", "の"}}, fn: p.getCell,
+			Josi: [][]string{{"から", "を", "の"}}, Fn: p.getCell,
 		},
 		"エクセル取得": { // @指定セル位置（例: 'A1'）の値を取得して返す(『エクセルセル取得』の別名) // @えくせるしゅとく
-			josi: [][]string{{"から", "を", "の"}}, fn: p.getCell,
+			Josi: [][]string{{"から", "を", "の"}}, Fn: p.getCell,
 		},
 		"エクセル一括取得": { // @指定範囲（例: 'A1' から 'C10'）の値を2次元配列として一括取得する // @えくせるいっかつしゅとく
-			josi: [][]string{{"から"}, {"までの", "まで", "の"}}, fn: p.getRange,
+			Josi: [][]string{{"から"}, {"までの", "まで", "の"}}, Fn: p.getRange,
 		},
 		"エクセルシート列挙": { // @Excelブック内のシート名一覧を配列で返す // @えくせるしーとれっきょ
-			fn: p.listSheets,
+			Fn: p.listSheets,
 		},
 		"エクセルシート削除": { // @現在のExcelブックから指定名シートを削除する // @えくせるしーとさくじょ
-			josi: [][]string{{"の", "を"}}, returnNone: true, fn: p.deleteSheet,
+			Josi: [][]string{{"の", "を"}}, ReturnNone: true, Fn: p.deleteSheet,
 		},
 		"エクセルセル幅設定": { // @指定列の幅を設定する // @えくせるせるはばせってい
-			josi: [][]string{{"を"}, {"に", "へ"}}, returnNone: true, fn: p.setColWidth,
+			Josi: [][]string{{"を"}, {"に", "へ"}}, ReturnNone: true, Fn: p.setColWidth,
 		},
 		"エクセル背景色設定": { // @指定セル位置の背景色を16進カラーコードで設定する // @えくせるはいけいしょくせってい
-			josi: [][]string{{"を"}, {"に", "へ"}}, returnNone: true, fn: p.setBackground,
+			Josi: [][]string{{"を"}, {"に", "へ"}}, ReturnNone: true, Fn: p.setBackground,
 		},
 		"エクセル文字色設定": { // @指定セル位置の文字色を16進カラーコードで設定する // @えくせるもじしょくせってい
-			josi: [][]string{{"を"}, {"に", "へ"}}, returnNone: true, fn: p.setFontColor,
+			Josi: [][]string{{"を"}, {"に", "へ"}}, ReturnNone: true, Fn: p.setFontColor,
 		},
 	}
 }

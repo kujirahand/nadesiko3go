@@ -16,7 +16,7 @@ func callCmd(t *testing.T, name string, args ...value.Value) (value.Value, error
 	if !ok {
 		t.Fatalf("命令『%s』がありません", name)
 	}
-	return c.fn(nil, args)
+	return c.Fn(nil, args)
 }
 
 func numArray(ns ...int) value.Value {

@@ -34,10 +34,10 @@ func TestAjaxFailureDirectSysVar(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			ctx := &ajaxFailureContext{vars: map[string]value.Value{}, state: map[string]value.Value{}}
-			commands := map[string]command{}
+			commands := map[string]stdlib.Command{}
 			netCommands(commands)
 			original, replacement := &value.Func{ID: 1}, &value.Func{ID: 2}
-			if _, err := commands["AJAX失敗時"].fn(ctx, []value.Value{value.FuncValue(original)}); err != nil {
+			if _, err := commands["AJAX失敗時"].Fn(ctx, []value.Value{value.FuncValue(original)}); err != nil {
 				t.Fatal(err)
 			}
 			current := value.FuncValue(replacement)

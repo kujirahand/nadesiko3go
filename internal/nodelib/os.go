@@ -20,10 +20,10 @@ import (
 
 // osCommands adds the commands that talk to the operating system and to the
 // person running the program.
-func osCommands(m map[string]command) {
+func osCommands(m map[string]stdlib.Command) {
 	// --- 標準入出力 ---
 
-	m["尋"] = command{josi: [][]string{{"と", "を"}}, fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["尋"] = stdlib.Command{Josi: [][]string{{"と", "を"}}, Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 		if dialogs, ok := ctx.(stdlib.DialogContext); ok {
 			answer, accepted, supported, err := dialogs.ShowDialog("prompt", str(a, 0))
 			if err != nil {
@@ -47,7 +47,7 @@ func osCommands(m map[string]command) {
 		return promptValue(line), nil
 	}}
 
-	m["文字尋"] = command{josi: [][]string{{"と", "を"}}, fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["文字尋"] = stdlib.Command{Josi: [][]string{{"と", "を"}}, Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 		if dialogs, ok := ctx.(stdlib.DialogContext); ok {
 			answer, accepted, supported, err := dialogs.ShowDialog("prompt", str(a, 0))
 			if err != nil {
@@ -70,7 +70,7 @@ func osCommands(m map[string]command) {
 		return value.String(line), nil
 	}}
 
-	m["標準入力全取得"] = command{fn: func(ctx stdlib.Context, _ []value.Value) (value.Value, error) {
+	m["標準入力全取得"] = stdlib.Command{Fn: func(ctx stdlib.Context, _ []value.Value) (value.Value, error) {
 		var sb strings.Builder
 		for {
 			line, err := ctx.ReadLine()
@@ -86,7 +86,7 @@ func osCommands(m map[string]command) {
 		return value.String(sb.String()), nil
 	}}
 
-	m["標準入力取得時"] = command{josi: [][]string{{"を", "の", "で"}}, fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["標準入力取得時"] = stdlib.Command{Josi: [][]string{{"を", "の", "で"}}, Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 		line, err := ctx.ReadLine()
 		if err != nil {
 			return value.Undefined(), errors.New("『標準入力取得時』命令で標準入力が取得できません。")
@@ -98,28 +98,28 @@ func osCommands(m map[string]command) {
 		return value.Undefined(), nil
 	}}
 
-	m["コンソールクリア"] = command{returnNone: true, fn: func(ctx stdlib.Context, _ []value.Value) (value.Value, error) {
+	m["コンソールクリア"] = stdlib.Command{ReturnNone: true, Fn: func(ctx stdlib.Context, _ []value.Value) (value.Value, error) {
 		ctx.Write("\x1b[2J\x1b[H")
 		return value.Undefined(), nil
 	}}
 
 	// --- プロセス ---
 
-	m["終了"] = command{returnNone: true, fn: func(ctx stdlib.Context, _ []value.Value) (value.Value, error) {
+	m["終了"] = stdlib.Command{ReturnNone: true, Fn: func(ctx stdlib.Context, _ []value.Value) (value.Value, error) {
 		ctx.Exit(0)
 		return value.Undefined(), nil
 	}}
 	m["終"] = m["終了"]
 
-	m["強制終了"] = command{josi: [][]string{{"で", "の"}}, returnNone: true, // @指定した終了コードで即座にプロセスを終了する // @きょうせいしゅうりょう
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["強制終了"] = stdlib.Command{Josi: [][]string{{"で", "の"}}, ReturnNone: true, // @指定した終了コードで即座にプロセスを終了する // @きょうせいしゅうりょう
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			ctx.Exit(int(value.ToNumber(stdlib.Arg(a, 0))))
 			return value.Undefined(), nil
 		}}
 	m["プロセス終"] = m["強制終了"]
 
-	m["強制終了時"] = command{josi: [][]string{{"を", "の", "で"}}, returnNone: true,
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["強制終了時"] = stdlib.Command{Josi: [][]string{{"を", "の", "で"}}, ReturnNone: true,
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			fn, ok := toFunc(ctx, stdlib.Arg(a, 0))
 			if !ok {
 				return value.Undefined(), nil
@@ -150,7 +150,7 @@ func osCommands(m map[string]command) {
 			return value.Undefined(), nil
 		}}
 
-	m["コマンドライン"] = command{fn: func(ctx stdlib.Context, _ []value.Value) (value.Value, error) { // @コマンドライン引数を配列で返す // @こまんどらいん
+	m["コマンドライン"] = stdlib.Command{Fn: func(ctx stdlib.Context, _ []value.Value) (value.Value, error) { // @コマンドライン引数を配列で返す // @こまんどらいん
 		args := ctx.Args()
 		items := make([]value.Value, len(args))
 		for i, s := range args {
@@ -159,11 +159,11 @@ func osCommands(m map[string]command) {
 		return value.ArrayValue(value.NewArray(items...)), nil
 	}}
 
-	m["環境変数取得"] = command{josi: [][]string{{"の", "を"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["環境変数取得"] = stdlib.Command{Josi: [][]string{{"の", "を"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			return value.String(os.Getenv(str(a, 0))), nil
 		}}
-	m["環境変数一覧取得"] = command{fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
+	m["環境変数一覧取得"] = stdlib.Command{Fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
 		d := value.NewDict()
 		for _, kv := range os.Environ() {
 			if name, v, ok := strings.Cut(kv, "="); ok {
@@ -173,14 +173,14 @@ func osCommands(m map[string]command) {
 		return value.DictValue(d), nil
 	}}
 
-	m["OS取得"] = command{fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
+	m["OS取得"] = stdlib.Command{Fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
 		return value.String(runtime.GOOS), nil
 	}}
-	m["OSアーキテクチャ取得"] = command{fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
+	m["OSアーキテクチャ取得"] = stdlib.Command{Fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
 		return value.String(runtime.GOARCH), nil
 	}}
 
-	m["CPU使用率取得"] = command{fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) { // @CPUの使用率を取得する // @CPUしようりつしゅとく
+	m["CPU使用率取得"] = stdlib.Command{Fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) { // @CPUの使用率を取得する // @CPUしようりつしゅとく
 		usage, err := getCPUUsagePercent()
 		if err != nil {
 			return value.Undefined(), err
@@ -194,12 +194,12 @@ func osCommands(m map[string]command) {
 
 	// --- 外部コマンド ---
 
-	m["コマンド実行待機"] = command{josi: [][]string{{"を", "の"}}, fn: runCommand}
+	m["コマンド実行待機"] = stdlib.Command{Josi: [][]string{{"を", "の"}}, Fn: runCommand}
 	m["起動待機"] = m["コマンド実行待機"]
 
-	m["起動"] = command{josi: [][]string{{"を", "の"}}, returnNone: true, fn: runCommandAsync}
+	m["起動"] = stdlib.Command{Josi: [][]string{{"を", "の"}}, ReturnNone: true, Fn: runCommandAsync}
 	m["コマンド実行"] = m["起動"]
-	m["起動時"] = command{josi: [][]string{{"で", "の"}, {"を", "の"}}, fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["起動時"] = stdlib.Command{Josi: [][]string{{"で", "の"}, {"を", "の"}}, Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 		out, err := runCommand(ctx, a[1:])
 		if err != nil {
 			return value.Undefined(), err
@@ -211,13 +211,13 @@ func osCommands(m map[string]command) {
 		return out, nil
 	}}
 
-	m["ブラウザ起動"] = command{josi: [][]string{{"を", "で", "の"}}, returnNone: true, fn: openBrowser}
-	m["エクスプローラー起動"] = command{josi: [][]string{{"を", "で", "の"}}, returnNone: true, fn: openBrowser}
+	m["ブラウザ起動"] = stdlib.Command{Josi: [][]string{{"を", "で", "の"}}, ReturnNone: true, Fn: openBrowser}
+	m["エクスプローラー起動"] = stdlib.Command{Josi: [][]string{{"を", "で", "の"}}, ReturnNone: true, Fn: openBrowser}
 
 	// --- テスト・アサーション ---
 
-	m["ASSERT等"] = command{josi: [][]string{{"と"}, {"が"}}, returnNone: true,
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["ASSERT等"] = stdlib.Command{Josi: [][]string{{"と"}, {"が"}}, ReturnNone: true,
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			v1 := stdlib.Arg(a, 0)
 			v2 := stdlib.Arg(a, 1)
 			if !value.LooseEquals(v1, v2) {

@@ -14,16 +14,16 @@ import (
 
 // keyCommands はキーボード操作をエミュレートする命令群（なでしこv1の『キー送信』相当）。
 // 実体（実際のキーイベントの組み立てと送信）はOS別の key_*.go にある。
-func keyCommands(m map[string]command) {
-	m["キー送信"] = command{ // @アクティブなウィンドウへキー操作を送信する // @きーそうしん
+func keyCommands(m map[string]stdlib.Command) {
+	m["キー送信"] = stdlib.Command{ // @アクティブなウィンドウへキー操作を送信する // @きーそうしん
 		// 助詞は送信内容が第1引数、ウィンドウタイトルが第2引数。
 		// 助詞で対応づくため「A(タイトル)へS(送信内容)を」の語順でも書ける。
 		// 省略された引数は『それ』(空文字列)で埋まるため、「省略」と
 		// 「空文字列の指定」を区別できない。そこで必須の送信内容を先に置き、
 		// タイトルだけ渡されても何も送信しないようにしている。
-		josi:       [][]string{{"を", "の"}, {"に", "へ"}},
-		returnNone: true,
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+		Josi:       [][]string{{"を", "の"}, {"に", "へ"}},
+		ReturnNone: true,
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			keys := str(a, 0)
 			// TODO(#173): str(a, 1) のウィンドウタイトル指定は将来の課題。現状は
 			// アクティブなウィンドウへの送信のみ対応する。

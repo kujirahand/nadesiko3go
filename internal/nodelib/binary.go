@@ -287,10 +287,10 @@ func decryptData(b64, password string) ([]byte, error) {
 	return plain, nil
 }
 
-func binaryCommands(m map[string]command) {
-	m["CRC32"] = command{ // @文字列またはバイト配列AのCRC32(IEEE)を符号なし整数で返す // @CRC32
-		josi: [][]string{{"の", "を"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+func binaryCommands(m map[string]stdlib.Command) {
+	m["CRC32"] = stdlib.Command{ // @文字列またはバイト配列AのCRC32(IEEE)を符号なし整数で返す // @CRC32
+		Josi: [][]string{{"の", "を"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			data, err := anyBytes(stdlib.Arg(a, 0))
 			if err != nil {
 				return value.Undefined(), err
@@ -299,9 +299,9 @@ func binaryCommands(m map[string]command) {
 		},
 	}
 
-	m["バイナリ変換"] = command{ // @書式Aで値の配列Bをバイト配列にパックして返す(例:『<I』で[1]をバイナリ変換。『=』はリトルエンディアン扱い。Q/qは±2^53まで) // @ばいなりへんかん
-		josi: [][]string{{"で"}, {"を"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["バイナリ変換"] = stdlib.Command{ // @書式Aで値の配列Bをバイト配列にパックして返す(例:『<I』で[1]をバイナリ変換。『=』はリトルエンディアン扱い。Q/qは±2^53まで) // @ばいなりへんかん
+		Josi: [][]string{{"で"}, {"を"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			arr, ok := stdlib.Arg(a, 1).Array()
 			if !ok {
 				return value.Undefined(), errors.New("バイナリ変換には値の配列を指定してください。")
@@ -314,9 +314,9 @@ func binaryCommands(m map[string]command) {
 		},
 	}
 
-	m["バイナリ取得"] = command{ // @書式Aでバイト配列Bをアンパックして値の配列を返す(データが余ってもエラーにしない。ヘッダーだけ読む用途のため) // @ばいなりしゅとく
-		josi: [][]string{{"で"}, {"を"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["バイナリ取得"] = stdlib.Command{ // @書式Aでバイト配列Bをアンパックして値の配列を返す(データが余ってもエラーにしない。ヘッダーだけ読む用途のため) // @ばいなりしゅとく
+		Josi: [][]string{{"で"}, {"を"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			data, err := anyBytes(stdlib.Arg(a, 1))
 			if err != nil {
 				return value.Undefined(), err
@@ -329,9 +329,9 @@ func binaryCommands(m map[string]command) {
 		},
 	}
 
-	m["暗号化"] = command{ // @平文(文字列またはバイト配列)AをパスワードBでAES-256-GCM暗号化しBASE64文字列で返す // @あんごうか
-		josi: [][]string{{"を"}, {"で"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["暗号化"] = stdlib.Command{ // @平文(文字列またはバイト配列)AをパスワードBでAES-256-GCM暗号化しBASE64文字列で返す // @あんごうか
+		Josi: [][]string{{"を"}, {"で"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			data, err := anyBytes(stdlib.Arg(a, 0))
 			if err != nil {
 				return value.Undefined(), err
@@ -344,9 +344,9 @@ func binaryCommands(m map[string]command) {
 		},
 	}
 
-	m["復号化"] = command{ // @暗号化されたBASE64文字列AをパスワードBで復号して文字列で返す // @ふくごうか
-		josi: [][]string{{"を"}, {"で"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["復号化"] = stdlib.Command{ // @暗号化されたBASE64文字列AをパスワードBで復号して文字列で返す // @ふくごうか
+		Josi: [][]string{{"を"}, {"で"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			plain, err := decryptData(str(a, 0), str(a, 1))
 			if err != nil {
 				return value.Undefined(), err

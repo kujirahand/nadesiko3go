@@ -61,13 +61,6 @@ func NewWithScreenAndWindow(screen *Screen, windows WindowController) *Plugin {
 	return plugin
 }
 
-type command struct {
-	josi       [][]string
-	returnNone bool
-	pure       bool
-	fn         stdlib.Impl
-}
-
 // FuncList returns the command signatures for parser and lexer.
 func (p *Plugin) FuncList() lexer.FuncList {
 	list := lexer.FuncList{}
@@ -86,368 +79,356 @@ func (p *Plugin) FuncList() lexer.FuncList {
 	domOptions.Set("テーブル数値右寄せ", value.Bool(true))
 	list["DOM部品オプション"] = &lexer.FuncItem{Name: "DOM部品オプション", Type: "const", Value: value.DictValue(domOptions)} // @DOM部品の表示オプションを保持する辞書変数です // @DOMぶひんオプション
 	list["母艦"] = &lexer.FuncItem{Name: "母艦", Type: "const", Value: MotherWindowHandle}                          // @gonako-gui 本体のメインウィンドウを表す値です // @ぼかん
-	for name, c := range p.commands() {
-		list[name] = &lexer.FuncItem{
-			Name:       name,
-			Type:       "func",
-			Josi:       c.josi,
-			ReturnNone: c.returnNone,
-			Pure:       c.pure,
-		}
-	}
+	stdlib.AddCommands(list, p.commands(), false)
 	return list
 }
 
 // Impls returns the command implementation map.
 func (p *Plugin) Impls() map[string]stdlib.Impl {
-	out := map[string]stdlib.Impl{}
-	for name, c := range p.commands() {
-		out[name] = c.fn
-	}
-	return out
+	return stdlib.CommandImpls(p.commands())
 }
 
-func (p *Plugin) commands() map[string]command {
-	return map[string]command{
+func (p *Plugin) commands() map[string]stdlib.Command {
+	return map[string]stdlib.Command{
 		"ファイルドロップ時": { // @ウィンドウへのファイルドロップ時に実行する関数を登録する // @ふぁいるどろっぷじ
-			josi: [][]string{{"の", "を"}},
-			fn:   p.cmdOnFileDrop,
+			Josi: [][]string{{"の", "を"}},
+			Fn:   p.cmdOnFileDrop,
 		},
 		"HTML表示": { // @HTML文字列をウィンドウ画面に追加する // @HTMLひょうじ
-			josi:       [][]string{{"を", "と"}},
-			returnNone: true,
-			fn:         p.cmdDisplayHTML,
+			Josi:       [][]string{{"を", "と"}},
+			ReturnNone: true,
+			Fn:         p.cmdDisplayHTML,
 		},
 		"二択": {
-			josi: [][]string{{"で", "の", "と", "を"}},
-			fn:   p.cmdConfirm,
+			Josi: [][]string{{"で", "の", "と", "を"}},
+			Fn:   p.cmdConfirm,
 		},
 		"ボタン選択": { // @候補配列からボタンを選ばせて選んだ文字列を返す。[x]で閉じると空文字列を返す // @ぼたんせんたく
-			josi: [][]string{{"の"}},
-			fn:   p.cmdButtonChoice,
+			Josi: [][]string{{"の"}},
+			Fn:   p.cmdButtonChoice,
 		},
 		"リスト選択": { // @候補配列からリストで選ばせて選んだ文字列を返す。キャンセルまたは[x]で閉じると空文字列を返す // @りすとせんたく
-			josi: [][]string{{"の"}},
-			fn:   p.cmdListChoice,
+			Josi: [][]string{{"の"}},
+			Fn:   p.cmdListChoice,
 		},
 		"カスタムダイアログ表示": { // @HTML文字列AとボタンラベルBの配列からモーダルダイアログを表示し、押されたボタンのラベルを返す。[x]で閉じると空文字列を返す // @かすたむだいあろぐひょうじ
-			josi: [][]string{{"で"}, {"を", "の"}},
-			fn:   p.cmdCustomDialog,
+			Josi: [][]string{{"で"}, {"を", "の"}},
+			Fn:   p.cmdCustomDialog,
 		},
 		"DOM親要素設定": { // @DOM部品を追加する親要素を指定して、その要素を返す // @DOMおやようそせってい
-			josi: [][]string{{"に", "へ"}},
-			fn:   p.cmdSetDOMParent,
+			Josi: [][]string{{"に", "へ"}},
+			Fn:   p.cmdSetDOMParent,
 		},
 		"DOM親部品設定": { // @DOM親要素設定と同じ // @DOMおやぶひんせってい
-			josi: [][]string{{"に", "へ"}},
-			fn:   p.cmdSetDOMParentAlias,
+			Josi: [][]string{{"に", "へ"}},
+			Fn:   p.cmdSetDOMParentAlias,
 		},
 		"DOM部品作成": { // @タグ名のDOM部品を現在の親要素へ追加してハンドルを返す // @DOMぶひんさくせい
-			josi: [][]string{{"の"}},
-			fn:   p.cmdCreateDOMPart,
+			Josi: [][]string{{"の"}},
+			Fn:   p.cmdCreateDOMPart,
 		},
 		"DOMスキン設定": { // @「ボタン作成」「エディタ作成」などで適用するスキンを指定する // @DOMすきんせってい
-			josi:       [][]string{{"を", "に", "の"}},
-			returnNone: true,
-			fn:         p.cmdSetDOMSkin,
+			Josi:       [][]string{{"を", "に", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdSetDOMSkin,
 		},
 		"DOM要素作成": { // @画面へ未接続のTAG要素を作成してハンドルを返す // @DOMようそさくせい
-			josi: [][]string{{"の", "を"}},
-			fn:   p.cmdCreateDOMElement,
+			Josi: [][]string{{"の", "を"}},
+			Fn:   p.cmdCreateDOMElement,
 		},
 		"DOM部品削除": { // @指定したDOM部品と子要素を削除する // @DOMぶひんさくじょ
-			josi:       [][]string{{"の", "を"}},
-			returnNone: true,
-			fn:         p.cmdRemoveDOMPart,
+			Josi:       [][]string{{"の", "を"}},
+			ReturnNone: true,
+			Fn:         p.cmdRemoveDOMPart,
 		},
 		"ラベル作成": {
-			josi: [][]string{{"の"}},
-			fn:   p.cmdCreateLabel,
+			Josi: [][]string{{"の"}},
+			Fn:   p.cmdCreateLabel,
 		},
 		"エディタ作成": {
-			josi: [][]string{{"の"}},
-			fn:   p.cmdCreateEditor,
+			Josi: [][]string{{"の"}},
+			Fn:   p.cmdCreateEditor,
 		},
 		"テキストエリア作成": { // @テキストの値を持つtextarea要素を追加してハンドルを返す // @てきすとえりあさくせい
-			josi: [][]string{{"の"}},
-			fn:   p.cmdCreateTextArea,
+			Josi: [][]string{{"の"}},
+			Fn:   p.cmdCreateTextArea,
 		},
 		"ボタン作成": {
-			josi: [][]string{{"の"}},
-			fn:   p.cmdCreateButton,
+			Josi: [][]string{{"の"}},
+			Fn:   p.cmdCreateButton,
 		},
 		"送信ボタン作成": {
-			josi: [][]string{{"の"}},
-			fn:   p.cmdCreateSubmit,
+			Josi: [][]string{{"の"}},
+			Fn:   p.cmdCreateSubmit,
 		},
 		"フォーム作成": {
-			josi: [][]string{{"で", "の"}, {"を"}},
-			fn:   p.cmdCreateForm,
+			Josi: [][]string{{"で", "の"}, {"を"}},
+			Fn:   p.cmdCreateForm,
 		},
 		"キャンバス作成": { // @大きさ[幅,高さ]のcanvas要素を追加してハンドルを返す // @きゃんばすさくせい
-			josi: [][]string{{"の"}},
-			fn:   p.cmdCreateCanvas,
+			Josi: [][]string{{"の"}},
+			Fn:   p.cmdCreateCanvas,
 		},
 		"キャンバス線太設定": { // @canvasごとの描画の線の太さを0より大きい数値で設定する // @きゃんばすせんふとせってい
-			josi:       [][]string{{"に", "の", "へ"}, {"を"}},
-			returnNone: true,
-			fn:         p.canvasSetStyle("キャンバス線太設定", "width"),
+			Josi:       [][]string{{"に", "の", "へ"}, {"を"}},
+			ReturnNone: true,
+			Fn:         p.canvasSetStyle("キャンバス線太設定", "width"),
 		},
 		"キャンバス線色設定": { // @canvasごとの描画の既定線色をCSS色で設定する // @きゃんばすせんいろせってい
-			josi:       [][]string{{"に", "の", "へ"}, {"を"}},
-			returnNone: true,
-			fn:         p.canvasSetStyle("キャンバス線色設定", "stroke"),
+			Josi:       [][]string{{"に", "の", "へ"}, {"を"}},
+			ReturnNone: true,
+			Fn:         p.canvasSetStyle("キャンバス線色設定", "stroke"),
 		},
 		"キャンバス塗色設定": { // @canvasごとの矩形・円の塗りつぶし色をCSS色で設定する // @きゃんばすぬりいろせってい
-			josi:       [][]string{{"に", "の", "へ"}, {"を"}},
-			returnNone: true,
-			fn:         p.canvasSetStyle("キャンバス塗色設定", "fill"),
+			Josi:       [][]string{{"に", "の", "へ"}, {"を"}},
+			ReturnNone: true,
+			Fn:         p.canvasSetStyle("キャンバス塗色設定", "fill"),
 		},
 		"キャンバス線描画": { // @canvasへ座標[X1,Y1,X2,Y2]の直線を設定した線色・線太で描画する // @きゃんばすせんびょうが
-			josi:       [][]string{{"の"}, {"へ", "に"}},
-			returnNone: true,
-			fn:         p.canvasDraw("キャンバス線描画", "line", 4),
+			Josi:       [][]string{{"の"}, {"へ", "に"}},
+			ReturnNone: true,
+			Fn:         p.canvasDraw("キャンバス線描画", "line", 4),
 		},
 		"キャンバス矩形描画": { // @canvasへ矩形[X,Y,幅,高さ]を設定した塗色・線色・線太で描画する // @きゃんばすくけいびょうが
-			josi:       [][]string{{"の"}, {"へ", "に"}},
-			returnNone: true,
-			fn:         p.canvasDraw("キャンバス矩形描画", "rect", 4),
+			Josi:       [][]string{{"の"}, {"へ", "に"}},
+			ReturnNone: true,
+			Fn:         p.canvasDraw("キャンバス矩形描画", "rect", 4),
 		},
 		"キャンバス円描画": { // @canvasへ円[中心X,中心Y,半径]を設定した塗色・線色・線太で描画する // @きゃんばすえんびょうが
-			josi:       [][]string{{"の"}, {"へ", "に"}},
-			returnNone: true,
-			fn:         p.canvasDraw("キャンバス円描画", "circle", 3),
+			Josi:       [][]string{{"の"}, {"へ", "に"}},
+			ReturnNone: true,
+			Fn:         p.canvasDraw("キャンバス円描画", "circle", 3),
 		},
 		"キャンバス楕円描画": { // @楕円を中心・半径とオプションの弧で描画する // @きゃんばすだえんびょうが
-			josi:       [][]string{{"の"}, {"へ", "に"}},
-			returnNone: true,
-			fn:         p.canvasDraw("キャンバス楕円描画", "ellipse", 0),
+			Josi:       [][]string{{"の"}, {"へ", "に"}},
+			ReturnNone: true,
+			Fn:         p.canvasDraw("キャンバス楕円描画", "ellipse", 0),
 		},
 		"キャンバス多角形描画": { // @座標の配列から閉じた多角形を描画する // @きゃんばすたかっけいびょうが
-			josi:       [][]string{{"の"}, {"へ", "に"}},
-			returnNone: true,
-			fn:         p.canvasDraw("キャンバス多角形描画", "polygon", 0),
+			Josi:       [][]string{{"の"}, {"へ", "に"}},
+			ReturnNone: true,
+			Fn:         p.canvasDraw("キャンバス多角形描画", "polygon", 0),
 		},
 		"キャンバスフォント設定": { // @キャンバスごとの文字サイズまたはCSSフォントを設定する // @きゃんばすふぉんとせってい
-			josi:       [][]string{{"に", "の", "へ"}, {"を"}},
-			returnNone: true,
-			fn:         p.canvasSetStyle("キャンバスフォント設定", "font"),
+			Josi:       [][]string{{"に", "の", "へ"}, {"を"}},
+			ReturnNone: true,
+			Fn:         p.canvasSetStyle("キャンバスフォント設定", "font"),
 		},
 		"キャンバス文字描画": { // @座標[X,Y]に指定した文字列を描画する // @きゃんばすもじびょうが
-			josi:       [][]string{{"の"}, {"へ", "に"}, {"を"}},
-			returnNone: true,
-			fn:         p.canvasDraw("キャンバス文字描画", "text", 2),
+			Josi:       [][]string{{"の"}, {"へ", "に"}, {"を"}},
+			ReturnNone: true,
+			Fn:         p.canvasDraw("キャンバス文字描画", "text", 2),
 		},
 		"キャンバス描画起点設定": { // @座標変換に[X,Y]の平行移動を追加する // @きゃんばすびょうがきてんせってい
-			josi:       [][]string{{"の"}, {"へ", "に"}},
-			returnNone: true,
-			fn:         p.canvasSetTransform("キャンバス描画起点設定", "translate"),
+			Josi:       [][]string{{"の"}, {"へ", "に"}},
+			ReturnNone: true,
+			Fn:         p.canvasSetTransform("キャンバス描画起点設定", "translate"),
 		},
 		"キャンバス描画回転": { // @座標変換に度単位の回転を追加する // @きゃんばすびょうがかいてん
-			josi:       [][]string{{"に", "へ"}, {"を"}},
-			returnNone: true,
-			fn:         p.canvasSetTransform("キャンバス描画回転", "rotate"),
+			Josi:       [][]string{{"に", "へ"}, {"を"}},
+			ReturnNone: true,
+			Fn:         p.canvasSetTransform("キャンバス描画回転", "rotate"),
 		},
 		"キャンバス描画拡大": { // @座標変換に[横倍率,縦倍率]を追加する // @きゃんばすびょうがかくだい
-			josi:       [][]string{{"に", "へ"}, {"を"}},
-			returnNone: true,
-			fn:         p.canvasSetTransform("キャンバス描画拡大", "scale"),
+			Josi:       [][]string{{"に", "へ"}, {"を"}},
+			ReturnNone: true,
+			Fn:         p.canvasSetTransform("キャンバス描画拡大", "scale"),
 		},
 		"キャンバス描画変換マトリクス設定": { // @座標変換を6要素の行列で置き換える // @きゃんばすびょうがへんかんまとりくすせってい
-			josi:       [][]string{{"に", "へ"}, {"を"}},
-			returnNone: true,
-			fn:         p.canvasSetTransform("キャンバス描画変換マトリクス設定", "set"),
+			Josi:       [][]string{{"に", "へ"}, {"を"}},
+			ReturnNone: true,
+			Fn:         p.canvasSetTransform("キャンバス描画変換マトリクス設定", "set"),
 		},
 		"キャンバス描画変換マトリクス追加": { // @現在の座標変換に6要素の行列を右から掛ける // @きゃんばすびょうがへんかんまとりくすついか
-			josi:       [][]string{{"に", "へ"}, {"を"}},
-			returnNone: true,
-			fn:         p.canvasSetTransform("キャンバス描画変換マトリクス追加", "multiply"),
+			Josi:       [][]string{{"に", "へ"}, {"を"}},
+			ReturnNone: true,
+			Fn:         p.canvasSetTransform("キャンバス描画変換マトリクス追加", "multiply"),
 		},
 		"キャンバス画像描画": { // @canvasへ画像ファイルまたはメモリ上の画像IDを座標[X,Y]または[X,Y,幅,高さ]で描画する // @きゃんばすがぞうびょうが
-			josi:       [][]string{{"に", "へ"}, {"を"}, {"で"}},
-			returnNone: true,
-			fn:         p.cmdCanvasImageDraw,
+			Josi:       [][]string{{"に", "へ"}, {"を"}, {"で"}},
+			ReturnNone: true,
+			Fn:         p.cmdCanvasImageDraw,
 		},
 		"キャンバス画像保存": { // @canvasの描画内容をPNG・JPEG・GIFファイルへ保存する // @きゃんばすがぞうほぞん
-			josi:       [][]string{{"を", "の"}, {"に", "へ"}},
-			returnNone: true,
-			fn:         p.cmdCanvasImageSave,
+			Josi:       [][]string{{"を", "の"}, {"に", "へ"}},
+			ReturnNone: true,
+			Fn:         p.cmdCanvasImageSave,
 		},
 		"キャンバス消去": { // @canvasの描画内容を全て消して透明にする // @きゃんばすしょうきょ
-			josi:       [][]string{{"を", "の"}},
-			returnNone: true,
-			fn:         p.canvasDraw("キャンバス消去", "clear", 0),
+			Josi:       [][]string{{"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.canvasDraw("キャンバス消去", "clear", 0),
 		},
 		"画像作成": { // @URLを指定したimg要素を追加してハンドルを返す // @がぞうさくせい
-			josi: [][]string{{"の", "から"}},
-			fn:   p.cmdCreateImage,
+			Josi: [][]string{{"の", "から"}},
+			Fn:   p.cmdCreateImage,
 		},
 		"改行作成": { // @br要素を追加してハンドルを返す // @かいぎょうさくせい
-			josi: [][]string{},
-			fn:   p.cmdCreateBreak,
+			Josi: [][]string{},
+			Fn:   p.cmdCreateBreak,
 		},
 		"チェックボックス作成": { // @ラベル付きチェックボックスを追加してinput要素のハンドルを返す // @ちぇっくぼっくすさくせい
-			josi: [][]string{{"の"}},
-			fn:   p.cmdCreateCheckbox,
+			Josi: [][]string{{"の"}},
+			Fn:   p.cmdCreateCheckbox,
 		},
 		"セレクトボックス作成": { // @配列の選択肢を持つselect要素を追加してハンドルを返す // @せれくとぼっくすさくせい
-			josi: [][]string{{"の"}},
-			fn:   p.cmdCreateSelect,
+			Josi: [][]string{{"の"}},
+			Fn:   p.cmdCreateSelect,
 		},
 		"セレクトボックスアイテム設定": { // @select要素の選択肢を配列の内容へ差し替える // @せれくとぼっくすあいてむせってい
-			josi:       [][]string{{"を"}, {"へ", "に"}},
-			returnNone: true,
-			fn:         p.cmdSetSelectItems,
+			Josi:       [][]string{{"を"}, {"へ", "に"}},
+			ReturnNone: true,
+			Fn:         p.cmdSetSelectItems,
 		},
 		"色選択ボックス作成": { // @input[type=color]要素を追加してハンドルを返す // @いろせんたくぼっくすさくせい
-			josi: [][]string{},
-			fn:   p.cmdCreateColorInput,
+			Josi: [][]string{},
+			Fn:   p.cmdCreateColorInput,
 		},
 		"日付選択ボックス作成": { // @input[type=date]要素を追加してハンドルを返す // @ひづけせんたくぼっくすさくせい
-			josi: [][]string{},
-			fn:   p.cmdCreateDateInput,
+			Josi: [][]string{},
+			Fn:   p.cmdCreateDateInput,
 		},
 		"パスワード入力エディタ作成": { // @初期値を持つinput[type=password]要素を追加してハンドルを返す // @ぱすわーどにゅうりょくえでぃたさくせい
-			josi: [][]string{{"の", "で"}},
-			fn:   p.cmdCreatePasswordInput,
+			Josi: [][]string{{"の", "で"}},
+			Fn:   p.cmdCreatePasswordInput,
 		},
 		"値指定バー作成": { // @範囲[最小,最大,値]のinput[type=range]要素を追加してハンドルを返す // @あたいしていばーさくせい
-			josi: [][]string{{"の", "で"}},
-			fn:   p.cmdCreateRangeInput,
+			Josi: [][]string{{"の", "で"}},
+			Fn:   p.cmdCreateRangeInput,
 		},
 		"テキスト設定": {
-			josi:       [][]string{{"に", "の", "へ"}, {"を"}},
-			returnNone: true,
-			fn:         p.cmdSetText,
+			Josi:       [][]string{{"に", "の", "へ"}, {"を"}},
+			ReturnNone: true,
+			Fn:         p.cmdSetText,
 		},
 		"テキスト取得": {
-			josi: [][]string{{"の", "から"}},
-			fn:   p.cmdGetText,
+			Josi: [][]string{{"の", "から"}},
+			Fn:   p.cmdGetText,
 		},
 		"チェック設定": { // @checkbox・radioの選択状態を真偽で設定する。radioを選ぶと同じform内の同名radioは外れる // @ちぇっくせってい
-			josi:       [][]string{{"に", "の", "へ"}, {"を"}},
-			returnNone: true,
-			fn:         p.cmdSetChecked,
+			Josi:       [][]string{{"に", "の", "へ"}, {"を"}},
+			ReturnNone: true,
+			Fn:         p.cmdSetChecked,
 		},
 		"チェック取得": { // @checkbox・radioの選択状態を真偽で返す // @ちぇっくしゅとく
-			josi: [][]string{{"の", "から"}},
-			fn:   p.cmdGetChecked,
+			Josi: [][]string{{"の", "から"}},
+			Fn:   p.cmdGetChecked,
 		},
 		"DOMスタイル一括設定": {
-			josi:       [][]string{{"に", "へ"}, {"を"}},
-			returnNone: true,
-			fn:         p.cmdSetStyles,
+			Josi:       [][]string{{"に", "へ"}, {"を"}},
+			ReturnNone: true,
+			Fn:         p.cmdSetStyles,
 		},
 		"DOM属性設定": {
-			josi:       [][]string{{"の"}, {"に", "へ"}, {"を"}},
-			returnNone: true,
-			fn:         p.cmdSetAttribute,
+			Josi:       [][]string{{"の"}, {"に", "へ"}, {"を"}},
+			ReturnNone: true,
+			Fn:         p.cmdSetAttribute,
 		},
 		"DOM属性一括設定": { // @画面部品に辞書で指定した属性を一括設定する // @DOMぞくせいいっかつせってい
-			josi:       [][]string{{"に", "へ"}, {"を"}},
-			returnNone: true,
-			fn:         p.cmdSetAttributes,
+			Josi:       [][]string{{"に", "へ"}, {"を"}},
+			ReturnNone: true,
+			Fn:         p.cmdSetAttributes,
 		},
 		"DOM要素ID取得": {
-			josi: [][]string{{"の", "を"}},
-			pure: true,
-			fn:   p.cmdGetElementByID,
+			Josi: [][]string{{"の", "を"}},
+			Pure: true,
+			Fn:   p.cmdGetElementByID,
 		},
 		"DOM要素取得": {
-			josi: [][]string{{"の", "を"}},
-			pure: true,
-			fn:   p.cmdGetElement,
+			Josi: [][]string{{"の", "を"}},
+			Pure: true,
+			Fn:   p.cmdGetElement,
 		},
 		"DOM要素全取得": {
-			josi: [][]string{{"の", "を"}},
-			pure: true,
-			fn:   p.cmdGetAllElements,
+			Josi: [][]string{{"の", "を"}},
+			Pure: true,
+			Fn:   p.cmdGetAllElements,
 		},
 		"DOMテキスト取得": {
-			josi: [][]string{{"の", "から"}},
-			pure: true,
-			fn:   p.cmdGetText,
+			Josi: [][]string{{"の", "から"}},
+			Pure: true,
+			Fn:   p.cmdGetText,
 		},
 		"DOMテキスト変更": { // @画面部品のテキストを変更する // @DOMてきすとへんこう
-			josi:       [][]string{{"に", "の", "へ"}, {"を"}},
-			returnNone: true,
-			fn:         p.cmdSetText,
+			Josi:       [][]string{{"に", "の", "へ"}, {"を"}},
+			ReturnNone: true,
+			Fn:         p.cmdSetText,
 		},
 		"DOMテキスト設定": {
-			josi:       [][]string{{"に", "の", "へ"}, {"を"}},
-			returnNone: true,
-			fn:         p.cmdSetText,
+			Josi:       [][]string{{"に", "の", "へ"}, {"を"}},
+			ReturnNone: true,
+			Fn:         p.cmdSetText,
 		},
 		"HTML取得": {
-			josi: [][]string{{"の", "から"}},
-			pure: true,
-			fn:   p.cmdGetHTML,
+			Josi: [][]string{{"の", "から"}},
+			Pure: true,
+			Fn:   p.cmdGetHTML,
 		},
 		"HTML変更": { // @画面部品のHTMLを変更する // @HTMLへんこう
-			josi:       [][]string{{"に", "の", "へ"}, {"を"}},
-			returnNone: true,
-			fn:         p.cmdSetHTML,
+			Josi:       [][]string{{"に", "の", "へ"}, {"を"}},
+			ReturnNone: true,
+			Fn:         p.cmdSetHTML,
 		},
 		"HTML設定": {
-			josi:       [][]string{{"に", "の", "へ"}, {"を"}},
-			returnNone: true,
-			fn:         p.cmdSetHTML,
+			Josi:       [][]string{{"に", "の", "へ"}, {"を"}},
+			ReturnNone: true,
+			Fn:         p.cmdSetHTML,
 		},
 		"DOM注目": { // @画面部品にフォーカスしてカーソルを移動する // @DOMちゅうもく
-			josi:       [][]string{{"を", "へ", "に"}},
-			returnNone: true,
-			fn:         p.cmdFocus,
+			Josi:       [][]string{{"を", "へ", "に"}},
+			ReturnNone: true,
+			Fn:         p.cmdFocus,
 		},
 		"注目": {
-			josi:       [][]string{{"を", "へ", "に"}},
-			returnNone: true,
-			fn:         p.cmdFocus,
+			Josi:       [][]string{{"を", "へ", "に"}},
+			ReturnNone: true,
+			Fn:         p.cmdFocus,
 		},
 		"クリック時": {
-			josi:       [][]string{{"で"}, {"を", "の"}},
-			returnNone: true,
-			fn:         p.cmdOnClick,
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnClick,
 		},
 		"キー押下時": { // @画面部品でキーが押された時に実行する処理を登録する。押されたキーは『押下キー』で参照できる // @きーおうかじ
-			josi:       [][]string{{"で"}, {"を", "の"}},
-			returnNone: true,
-			fn:         p.cmdOnKeyDown,
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnKeyDown,
 		},
 		"変更時": {
-			josi:       [][]string{{"で"}, {"を", "の"}},
-			returnNone: true,
-			fn:         p.cmdOnChange,
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnChange,
 		},
 		"フォーム送信時": {
-			josi:       [][]string{{"で"}, {"を", "の"}},
-			returnNone: true,
-			fn:         p.cmdOnSubmit,
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnSubmit,
 		},
 		"ファイル選択": { // @指定した拡張子のファイルをOS標準ダイアログで選択してパスを返す // @ふぁいるせんたく
-			josi: [][]string{{"の"}},
-			fn:   p.cmdSelectFile,
+			Josi: [][]string{{"の"}},
+			Fn:   p.cmdSelectFile,
 		},
 		"保存ファイル選択": { // @指定した拡張子の保存先をOS標準ダイアログで選択してパスを返す // @ほぞんふぁいるせんたく
-			josi: [][]string{{"の"}},
-			fn:   p.cmdSelectSaveFile,
+			Josi: [][]string{{"の"}},
+			Fn:   p.cmdSelectSaveFile,
 		},
 		"フォルダ選択": { // @指定したフォルダを開始位置としてOS標準ダイアログでフォルダを選択しパスを返す // @ふぉるだせんたく
-			josi: [][]string{{"で", "から", "の"}},
-			fn:   p.cmdSelectFolder,
+			Josi: [][]string{{"で", "から", "の"}},
+			Fn:   p.cmdSelectFolder,
 		},
 		"ウィンドウ作成": { // @オプション設定（タイトル・サイズ等）とURLまたはHTMLコードからWebViewウィンドウを作成して表示する // @うぃんどうさくせい
-			josi:       [][]string{{"で", "による"}, {"の", "を", "から"}},
-			returnNone: true,
-			fn:         p.cmdCreateWindow,
+			Josi:       [][]string{{"で", "による"}, {"の", "を", "から"}},
+			ReturnNone: true,
+			Fn:         p.cmdCreateWindow,
 		},
 		"ウィンドウ変更": { // @設定辞書で指定したウィンドウのサイズ・位置・状態などを変更する // @うぃんどうへんこう
-			josi:       [][]string{{"で", "に"}, {"の", "を"}},
-			returnNone: true,
-			fn:         p.cmdChangeWindow,
+			Josi:       [][]string{{"で", "に"}, {"の", "を"}},
+			ReturnNone: true,
+			Fn:         p.cmdChangeWindow,
 		},
 		"ウィンドウ取得": { // @指定したウィンドウのサイズ・位置・状態などを辞書で返す // @うぃんどうしゅとく
-			josi: [][]string{{"の", "を", "から"}},
-			fn:   p.cmdGetWindow,
+			Josi: [][]string{{"の", "を", "から"}},
+			Fn:   p.cmdGetWindow,
 		},
 	}
 }
