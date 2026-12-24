@@ -1211,13 +1211,20 @@ type windowConfig struct {
 	debug  bool
 }
 
-func parseWindowConfig(v value.Value) windowConfig {
-	cfg := windowConfig{
+// defaultWindowConfig は『ウィンドウ作成』の既定の設定を返す。
+func defaultWindowConfig() windowConfig {
+	return windowConfig{
 		title:  "なでしこ3",
 		width:  960,
 		height: 640,
 		debug:  false,
 	}
+}
+
+// parseWindowConfig は辞書からウィンドウ設定を読む。
+// 日本語キーがあればそれを、無ければ英語キーを使う。
+func parseWindowConfig(v value.Value) windowConfig {
+	cfg := defaultWindowConfig()
 
 	d, ok := v.Dict()
 	if !ok || d == nil {
@@ -1225,23 +1232,12 @@ func parseWindowConfig(v value.Value) windowConfig {
 	}
 
 	// タイトル / title
-	if tv, ok := d.Get("タイトル"); ok {
-		cfg.title = value.ToString(tv)
-	} else if tv, ok := d.Get("title"); ok {
+	if tv, ok := getWindowSetting(d, "タイトル", "title"); ok {
 		cfg.title = value.ToString(tv)
 	}
 
-	// サイズ: [幅, 高さ] (例: [800, 600])
-	if sv, ok := d.Get("サイズ"); ok {
-		if arr, isArr := sv.Array(); isArr && arr != nil && arr.Len() >= 2 {
-			if w, ok := arr.Get(0).Number(); ok && w > 0 {
-				cfg.width = int(w)
-			}
-			if h, ok := arr.Get(1).Number(); ok && h > 0 {
-				cfg.height = int(h)
-			}
-		}
-	} else if sv, ok := d.Get("size"); ok {
+	// サイズ / size: [幅, 高さ] (例: [800, 600])
+	if sv, ok := getWindowSetting(d, "サイズ", "size"); ok {
 		if arr, isArr := sv.Array(); isArr && arr != nil && arr.Len() >= 2 {
 			if w, ok := arr.Get(0).Number(); ok && w > 0 {
 				cfg.width = int(w)
@@ -1253,31 +1249,21 @@ func parseWindowConfig(v value.Value) windowConfig {
 	}
 
 	// 幅 / width
-	if wv, ok := d.Get("幅"); ok {
-		if w, ok := wv.Number(); ok && w > 0 {
-			cfg.width = int(w)
-		}
-	} else if wv, ok := d.Get("width"); ok {
+	if wv, ok := getWindowSetting(d, "幅", "width"); ok {
 		if w, ok := wv.Number(); ok && w > 0 {
 			cfg.width = int(w)
 		}
 	}
 
 	// 高さ / height
-	if hv, ok := d.Get("高さ"); ok {
-		if h, ok := hv.Number(); ok && h > 0 {
-			cfg.height = int(h)
-		}
-	} else if hv, ok := d.Get("height"); ok {
+	if hv, ok := getWindowSetting(d, "高さ", "height"); ok {
 		if h, ok := hv.Number(); ok && h > 0 {
 			cfg.height = int(h)
 		}
 	}
 
 	// デバッグ / debug
-	if dv, ok := d.Get("デバッグ"); ok {
-		cfg.debug = value.ToBool(dv)
-	} else if dv, ok := d.Get("debug"); ok {
+	if dv, ok := getWindowSetting(d, "デバッグ", "debug"); ok {
 		cfg.debug = value.ToBool(dv)
 	}
 
@@ -1326,12 +1312,7 @@ func (p *Plugin) cmdCreateWindow(_ stdlib.Context, args []value.Value) (value.Va
 	}
 
 	var furl string
-	cfg := windowConfig{
-		title:  "なでしこ3",
-		width:  960,
-		height: 640,
-		debug:  false,
-	}
+	cfg := defaultWindowConfig()
 
 	if len(args) >= 2 {
 		// args[0] = OPTION_OBJ, args[1] = URL
