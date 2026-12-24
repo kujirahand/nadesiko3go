@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	"github.com/kujirahand/nadesiko3go/internal/bundle"
+	"github.com/kujirahand/nadesiko3go/internal/cliutil"
 	"github.com/kujirahand/nadesiko3go/internal/commanddiff"
 	"github.com/kujirahand/nadesiko3go/internal/commanddoc"
 	"github.com/kujirahand/nadesiko3go/internal/compat"
@@ -425,65 +426,16 @@ func formatFileGUI(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stdout, "%s: 変更はありません\n", source)
 		return nil
 	}
-	if err := atomicWriteFileGUI(source, []byte(res.Formatted), info.Mode()); err != nil {
+	if err := cliutil.AtomicWriteFile(source, []byte(res.Formatted), info.Mode()); err != nil {
 		return fmt.Errorf("ファイル『%s』へ書き戻せません: %w", source, err)
 	}
 	fmt.Fprintf(stdout, "%s を整形しました\n", source)
 	return nil
 }
 
-// atomicWriteFileGUI は一時ファイル経由で置き換える (gonako format と同じ理由)。
-func atomicWriteFileGUI(path string, data []byte, perm os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	defer os.Remove(tmpPath)
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmpPath, perm); err != nil {
-		return err
-	}
-	return os.Rename(tmpPath, path)
-}
-
 // --- doctest (gonako doctest と同じ。internal/doctest を使う) ---
 
 var defaultDocTestTargetsGUI = []string{"manual/plugin_system", "manual/gonako", "testdata/doctest"}
-
-type jsonFlagGUI struct {
-	enabled bool
-	file    string
-}
-
-func (f *jsonFlagGUI) String() string {
-	if !f.enabled {
-		return ""
-	}
-	return f.file
-}
-
-func (f *jsonFlagGUI) Set(value string) error {
-	f.enabled = true
-	if value == "true" || value == "" {
-		f.file = ""
-	} else {
-		f.file = value
-	}
-	return nil
-}
-
-func (f *jsonFlagGUI) IsBoolFlag() bool { return true }
 
 func runDocTestsGUI(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("doctest", flag.ContinueOnError)
@@ -492,7 +444,7 @@ func runDocTestsGUI(args []string, stdout, stderr io.Writer) error {
 	runtimePath := flags.String("runtime", "", "サンプルを実行するランタイムのパス")
 	subcommand := flags.String("subcommand", "", "ランタイムに渡すサブコマンド")
 	label := flags.String("label", "", "対象にする表示結果ラベル")
-	jsonOut := &jsonFlagGUI{}
+	jsonOut := &cliutil.JSONFlag{}
 	flags.Var(jsonOut, "json", "失敗した結果をJSONで出力する")
 	usageFlag := flags.Bool("usage", false, "使い方を表示する")
 	if err := flags.Parse(args); err != nil {
@@ -507,7 +459,7 @@ func runDocTestsGUI(args []string, stdout, stderr io.Writer) error {
 	}
 	targets := flags.Args()
 	if len(targets) == 0 {
-		targets = existingTargetsGUI(defaultDocTestTargetsGUI)
+		targets = cliutil.ExistingDocTestTargets(defaultDocTestTargetsGUI)
 	}
 	labels := doctest.DefaultLabels
 	if *label != "" {
@@ -537,13 +489,13 @@ func runDocTestsGUI(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("DocTest対象を読み込めません: %w", err)
 	}
 	if len(tests) == 0 {
-		if jsonOut.enabled {
-			return writeJSONReportGUI(stdout, jsonOut.file, 0, 0, 0, 0, nil)
+		if jsonOut.Enabled() {
+			return cliutil.WriteJSONReport(stdout, jsonOut.File(), "gonako-gui-doctest", 0, 0, 0, 0, nil)
 		}
 		fmt.Fprintln(stdout, "[DocTest] 対象のサンプルコードがありません。")
 		return nil
 	}
-	if !jsonOut.enabled {
+	if !jsonOut.Enabled() {
 		fmt.Fprintf(stdout, "[DocTest] %d件のサンプルコードを実行します。\n", len(tests))
 	}
 	root, _ := os.Getwd()
@@ -563,7 +515,7 @@ func runDocTestsGUI(args []string, stdout, stderr io.Writer) error {
 			continue
 		}
 		byReason[doctest.Classify(result)]++
-		if jsonOut.enabled {
+		if jsonOut.Enabled() {
 			jsonResults = append(jsonResults, doctest.FormatJSONResult(test, result, root))
 		} else if *max == 0 || shown < *max {
 			shown++
@@ -572,8 +524,8 @@ func runDocTestsGUI(args []string, stdout, stderr io.Writer) error {
 		}
 	}
 	failed := len(tests) - passed - skipped
-	if jsonOut.enabled {
-		if err := writeJSONReportGUI(stdout, jsonOut.file, len(tests), passed, failed, skipped, jsonResults); err != nil {
+	if jsonOut.Enabled() {
+		if err := cliutil.WriteJSONReport(stdout, jsonOut.File(), "gonako-gui-doctest", len(tests), passed, failed, skipped, jsonResults); err != nil {
 			return err
 		}
 		if failed > 0 {
@@ -601,35 +553,6 @@ func runDocTestsGUI(args []string, stdout, stderr io.Writer) error {
 		}
 	}
 	return fmt.Errorf("DocTestが%d件失敗しました", failed)
-}
-
-func writeJSONReportGUI(stdout io.Writer, file string, count, passed, failed, skipped int, results []doctest.JSONResult) error {
-	if results == nil {
-		results = []doctest.JSONResult{}
-	}
-	report := doctest.JSONReport{Tool: "gonako-gui-doctest", Count: count, Passed: passed, Failed: failed, Skipped: skipped, Results: results}
-	data, err := json.MarshalIndent(report, "", "  ")
-	if err != nil {
-		return fmt.Errorf("JSON出力に失敗しました: %w", err)
-	}
-	if file == "" {
-		fmt.Fprintln(stdout, string(data))
-		return nil
-	}
-	if err := os.WriteFile(file, data, 0o644); err != nil {
-		return fmt.Errorf("JSONファイルを書き込めません: %w", err)
-	}
-	return nil
-}
-
-func existingTargetsGUI(targets []string) []string {
-	existing := make([]string, 0, len(targets))
-	for _, target := range targets {
-		if _, err := os.Stat(target); err == nil || !os.IsNotExist(err) {
-			existing = append(existing, target)
-		}
-	}
-	return existing
 }
 
 // --- build (gonako build の GUI版。土台は gonako-gui 自身) ---
@@ -698,7 +621,7 @@ func buildBundleGUI(args []string, stdout, stderr io.Writer) error {
 		*runtimePath = self
 	}
 	if *out == "" {
-		*out = buildDefaultOutputName(source, *runtimePath)
+		*out = cliutil.DefaultOutputName(source, *runtimePath)
 	}
 	outAbs, err := filepath.Abs(*out)
 	if err != nil {
@@ -714,14 +637,6 @@ func buildBundleGUI(args []string, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "%s を作りました\n", *out)
 	return nil
-}
-
-func buildDefaultOutputName(source, runtimePath string) string {
-	name := strings.TrimSuffix(filepath.Base(source), filepath.Ext(source))
-	if strings.HasSuffix(runtimePath, ".exe") {
-		return name + ".exe"
-	}
-	return name
 }
 
 // --- gengo (gonako gengo と同じ。internal/gogen を使う) ---
