@@ -36,12 +36,6 @@ func New() *Plugin {
 	}
 }
 
-func (p *Plugin) ResetEnv() {
-	p.options.Delimiter = ","
-	p.options.EOL = "\r\n"
-	p.options.AutoConvertNumber = true
-}
-
 func (p *Plugin) FuncList() lexer.FuncList {
 	return lexer.FuncList{
 		"CSV取得":     {Name: "CSV取得", Type: "func", Josi: [][]string{{"を", "の", "で", "から"}}, Pure: true},
