@@ -16,7 +16,7 @@ import (
 // dictImpls returns the dictionary and JSON commands.
 func dictImpls(m map[string]Impl) {
 	m["辞書キー列挙"] = func(_ Context, a []value.Value) (value.Value, error) {
-		d, ok := arg(a, 0).Dict()
+		d, ok := Arg(a, 0).Dict()
 		if !ok {
 			return value.ArrayValue(value.NewArray()), nil
 		}
@@ -29,7 +29,7 @@ func dictImpls(m map[string]Impl) {
 	}
 	m["ハッシュキー列挙"] = m["辞書キー列挙"]
 	m["ハッシュ内容列挙"] = func(_ Context, a []value.Value) (value.Value, error) {
-		d, ok := arg(a, 0).Dict()
+		d, ok := Arg(a, 0).Dict()
 		if !ok {
 			return value.Undefined(), errors.New("『ハッシュ内容列挙』でハッシュ以外が与えられました。")
 		}
@@ -42,11 +42,11 @@ func dictImpls(m map[string]Impl) {
 	}
 
 	m["辞書キー存在"] = func(_ Context, a []value.Value) (value.Value, error) {
-		if d, ok := arg(a, 0).Dict(); ok {
+		if d, ok := Arg(a, 0).Dict(); ok {
 			_, found := d.Get(str(a, 1))
 			return value.Bool(found), nil
 		}
-		if arr, ok := arg(a, 0).Array(); ok {
+		if arr, ok := Arg(a, 0).Array(); ok {
 			return value.Bool(arr.HasProp(str(a, 1))), nil
 		}
 		return value.Bool(false), nil
@@ -54,20 +54,20 @@ func dictImpls(m map[string]Impl) {
 	m["ハッシュキー存在"] = m["辞書キー存在"]
 
 	m["辞書キー削除"] = func(_ Context, a []value.Value) (value.Value, error) {
-		if d, ok := arg(a, 0).Dict(); ok {
+		if d, ok := Arg(a, 0).Dict(); ok {
 			d.Delete(str(a, 1))
-			return arg(a, 0), nil
+			return Arg(a, 0), nil
 		}
-		if arr, ok := arg(a, 0).Array(); ok {
+		if arr, ok := Arg(a, 0).Array(); ok {
 			arr.DeleteProp(str(a, 1))
-			return arg(a, 0), nil
+			return Arg(a, 0), nil
 		}
 		return value.Undefined(), errors.New("『辞書キー削除』で辞書以外が指定されました。")
 	}
 	m["ハッシュキー削除"] = m["辞書キー削除"]
 
 	m["JSONエンコード"] = func(_ Context, a []value.Value) (value.Value, error) {
-		out, err := encodeJSON(arg(a, 0))
+		out, err := encodeJSON(Arg(a, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}
@@ -80,7 +80,7 @@ func dictImpls(m map[string]Impl) {
 	m["JSON変換"] = m["JSONエンコード"]
 	m["JSON取得"] = m["JSONデコード"]
 	m["JSONエンコード整形"] = func(_ Context, a []value.Value) (value.Value, error) {
-		plain, err := encodeJSON(arg(a, 0))
+		plain, err := encodeJSON(Arg(a, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}

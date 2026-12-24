@@ -2,6 +2,7 @@ package parser
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/kujirahand/nadesiko3go/internal/ast"
@@ -647,7 +648,7 @@ func (p *Parser) yCall() *ast.Node {
 						}
 						continue
 					}
-					if t.Type == ast.Func && (t.Josi == "" || containsString(RenbunJosi, t.Josi)) {
+					if t.Type == ast.Func && (t.Josi == "" || slices.Contains(RenbunJosi, t.Josi)) {
 						t.Josi = ""
 						return t // 関数なら値とする
 					}
@@ -719,7 +720,7 @@ func (p *Parser) yCall() *ast.Node {
 		for _, n := range p.stack {
 			parts = append(parts, nodeToStr(n, 0, ""))
 		}
-		msg := fmt.Sprintf("不完全な文です。%sが解決していません。", joinStrings(parts, "、"))
+		msg := fmt.Sprintf("不完全な文です。%sが解決していません。", strings.Join(parts, "、"))
 		// 各ノードについて、更に詳細な情報があるなら表示する
 		for _, n := range p.stack {
 			d0 := nodeToStr(n, 0, "")
@@ -816,7 +817,7 @@ func (p *Parser) yCallFunc() *ast.Node {
 		}
 	}
 	// 補完が2つ以上必要ならエラーにする
-	if nullCount >= 2 && (valueCount > 0 || t.Josi == "" || containsString(RenbunJosi, t.Josi)) {
+	if nullCount >= 2 && (valueCount > 0 || t.Josi == "" || slices.Contains(RenbunJosi, t.Josi)) {
 		p.failToken(fmt.Sprintf("関数『%s』の引数が不足しています。", funcName), t)
 	}
 	p.UsedFuncs[funcName] = true
@@ -853,7 +854,7 @@ func (p *Parser) yCallFunc() *ast.Node {
 	if t.Josi == "" { // 言い切りならそこで一度切る
 		return funcNode
 	}
-	if containsString(RenbunJosi, t.Josi) { // 「**して、**」の場合も一度切る
+	if slices.Contains(RenbunJosi, t.Josi) { // 「**して、**」の場合も一度切る
 		if p.isReadingCalc && t.Josi == "には" {
 			funcNode.Josi = ""
 		} else {
@@ -886,8 +887,4 @@ func toTokenTypes(names []string) []lexer.TokenType {
 		out = append(out, lexer.TokenType(n))
 	}
 	return out
-}
-
-func joinStrings(parts []string, sep string) string {
-	return strings.Join(parts, sep)
 }

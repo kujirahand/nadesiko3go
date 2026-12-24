@@ -30,7 +30,7 @@ func cryptoCommands(m map[string]command) {
 		josi: [][]string{{"を", "の"}, {"で", "の"}},
 		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			// 文字列はUTF-8、数値配列はバイト列として扱う
-			text, err := anyBytes(argAt(a, 0))
+			text, err := anyBytes(stdlib.Arg(a, 0))
 			if err != nil {
 				return value.Undefined(), err
 			}
@@ -75,7 +75,7 @@ func cryptoCommands(m map[string]command) {
 	m["ランダム配列生成"] = command{
 		josi: [][]string{{"の", "を"}},
 		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
-			n := int(value.ToNumber(argAt(a, 0)))
+			n := int(value.ToNumber(stdlib.Arg(a, 0)))
 			if n <= 0 {
 				return value.ArrayValue(value.NewArray()), nil
 			}

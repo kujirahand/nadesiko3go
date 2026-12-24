@@ -40,7 +40,7 @@ func encodingCommands(m map[string]command) {
 	m["SJIS取得"] = command{
 		josi: [][]string{{"から", "を", "で"}},
 		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
-			bytes := toBytes(argAt(a, 0))
+			bytes := toBytes(stdlib.Arg(a, 0))
 			decoded, err := decodeBytes(bytes, japanese.ShiftJIS)
 			if err != nil {
 				return value.Undefined(), err
@@ -145,7 +145,7 @@ func encodingCommands(m map[string]command) {
 	m["エンコーディング取得"] = command{
 		josi: [][]string{{"を"}, {"から", "で"}},
 		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
-			bytes := toBytes(argAt(a, 0))
+			bytes := toBytes(stdlib.Arg(a, 0))
 			codeName := str(a, 1)
 			enc := findEncoding(codeName)
 			if enc == nil {

@@ -16,14 +16,14 @@ import (
 // caller's array in place, exactly as the JavaScript ones do.
 func arrayImpls(m map[string]Impl) {
 	m["要素数"] = func(_ Context, a []value.Value) (value.Value, error) {
-		return value.Number(float64(elementCount(arg(a, 0)))), nil
+		return value.Number(float64(elementCount(Arg(a, 0)))), nil
 	}
 	m["配列要素数"] = m["要素数"]
 	m["LEN"] = m["要素数"]
 
 	m["配列結合"] = func(_ Context, a []value.Value) (value.Value, error) {
 		sep := str(a, 1)
-		if arr, ok := arg(a, 0).Array(); ok {
+		if arr, ok := Arg(a, 0).Array(); ok {
 			// 本家は a.join(s) なので、join 規則で null/undefined は空文字になる (#221)
 			return value.String(value.JoinString(arr.Values(), sep)), nil
 		}
@@ -31,15 +31,15 @@ func arrayImpls(m map[string]Impl) {
 		return value.String(strings.Join(strings.Split(str(a, 0), "\n"), sep)), nil
 	}
 	m["配列只結合"] = func(ctx Context, a []value.Value) (value.Value, error) {
-		return m["配列結合"](ctx, []value.Value{arg(a, 0), value.String("")})
+		return m["配列結合"](ctx, []value.Value{Arg(a, 0), value.String("")})
 	}
 
 	m["配列検索"] = func(_ Context, a []value.Value) (value.Value, error) {
-		arr, ok := arg(a, 0).Array()
+		arr, ok := Arg(a, 0).Array()
 		if !ok {
 			return value.Number(-1), nil
 		}
-		want := arg(a, 1)
+		want := Arg(a, 1)
 		for i := 0; i < arr.Len(); i++ {
 			if value.StrictEquals(arr.Get(i), want) {
 				return value.Number(float64(i)), nil
@@ -51,17 +51,17 @@ func arrayImpls(m map[string]Impl) {
 	// --- 出し入れ ---
 
 	m["配列追加"] = func(_ Context, a []value.Value) (value.Value, error) {
-		arr, ok := arg(a, 0).Array()
+		arr, ok := Arg(a, 0).Array()
 		if !ok {
 			return value.Undefined(), errors.New("『配列追加』で配列以外の処理。")
 		}
-		arr.Set(arr.Len(), arg(a, 1))
-		return arg(a, 0), nil
+		arr.Set(arr.Len(), Arg(a, 1))
+		return Arg(a, 0), nil
 	}
 	m["配列プッシュ"] = m["配列追加"]
 
 	m["配列ポップ"] = func(_ Context, a []value.Value) (value.Value, error) {
-		arr, ok := arg(a, 0).Array()
+		arr, ok := Arg(a, 0).Array()
 		if !ok {
 			return value.Undefined(), errors.New("『配列ポップ』で配列以外の処理。")
 		}
@@ -74,23 +74,23 @@ func arrayImpls(m map[string]Impl) {
 	}
 
 	m["配列挿入"] = func(_ Context, a []value.Value) (value.Value, error) {
-		arr, ok := arg(a, 0).Array()
+		arr, ok := Arg(a, 0).Array()
 		if !ok {
 			return value.Undefined(), errors.New("『配列挿入』で配列以外の要素への挿入。")
 		}
-		arr.Insert(int(value.ToNumber(arg(a, 1))), arg(a, 2))
+		arr.Insert(int(value.ToNumber(Arg(a, 1))), Arg(a, 2))
 		// splice の戻り値は取り除いた要素の配列。挿入だけなので空になる。
 		return value.ArrayValue(value.NewArray()), nil
 	}
 	m["配列一括挿入"] = func(_ Context, a []value.Value) (value.Value, error) {
-		dst, ok := arg(a, 0).Array()
-		src, srcOK := arg(a, 2).Array()
+		dst, ok := Arg(a, 0).Array()
+		src, srcOK := Arg(a, 2).Array()
 		if !ok || !srcOK {
 			return value.Undefined(), errors.New("『配列一括挿入』で配列以外の要素への挿入。")
 		}
 		// 挿入元を固定し、同じ配列への挿入でも処理が終わるようにする。
 		items := src.Values()
-		number := value.ToNumber(arg(a, 1))
+		number := value.ToNumber(Arg(a, 1))
 		// 公式実装と同じく、数値に変換できない位置 (NaN) は先頭として扱う。
 		// 範囲外の float64→int 変換は処理系依存で、amd64 では正の巨大値
 		// (1e300 や +Inf) まで MinInt になってしまうため、変換前に範囲で
@@ -116,27 +116,27 @@ func arrayImpls(m map[string]Impl) {
 			// 負位置は逐次再評価の意味を保つ (#344)。
 			dst.InsertAll(int(number), items)
 		}
-		return arg(a, 0), nil
+		return Arg(a, 0), nil
 	}
 
 	m["配列取出"] = func(_ Context, a []value.Value) (value.Value, error) {
-		arr, ok := arg(a, 0).Array()
+		arr, ok := Arg(a, 0).Array()
 		if !ok {
 			return value.Undefined(), errors.New("『配列取出』で配列以外を指定。")
 		}
-		removed := arr.Remove(int(value.ToNumber(arg(a, 1))), int(value.ToNumber(arg(a, 2))))
+		removed := arr.Remove(int(value.ToNumber(Arg(a, 1))), int(value.ToNumber(Arg(a, 2))))
 		return value.ArrayValue(value.NewArray(removed...)), nil
 	}
 
 	m["配列削除"] = func(_ Context, a []value.Value) (value.Value, error) {
-		return arrayCut(arg(a, 0), arg(a, 1))
+		return arrayCut(Arg(a, 0), Arg(a, 1))
 	}
 	m["配列切取"] = m["配列削除"]
 
 	// --- 並べ替え ---
 
 	m["配列ソート"] = func(_ Context, a []value.Value) (value.Value, error) {
-		arr, ok := arg(a, 0).Array()
+		arr, ok := Arg(a, 0).Array()
 		if !ok {
 			return value.Undefined(), errors.New("『配列ソート』で配列以外が指定されました。")
 		}
@@ -144,51 +144,51 @@ func arrayImpls(m map[string]Impl) {
 		arr.SortStable(func(x, y value.Value) bool {
 			return value.ToString(x) < value.ToString(y)
 		})
-		return arg(a, 0), nil
+		return Arg(a, 0), nil
 	}
 
 	m["配列数値ソート"] = func(_ Context, a []value.Value) (value.Value, error) {
-		arr, ok := arg(a, 0).Array()
+		arr, ok := Arg(a, 0).Array()
 		if !ok {
 			return value.Undefined(), errors.New("『配列数値ソート』で配列以外が指定されました。")
 		}
 		arr.SortStable(func(x, y value.Value) bool {
 			return value.ParseFloat(x) < value.ParseFloat(y)
 		})
-		return arg(a, 0), nil
+		return Arg(a, 0), nil
 	}
 	m["配列数値変換"] = func(_ Context, a []value.Value) (value.Value, error) {
-		arr, ok := arg(a, 0).Array()
+		arr, ok := Arg(a, 0).Array()
 		if !ok {
 			return value.Undefined(), errors.New("『配列数値変換』で配列以外が指定されました。")
 		}
 		for i := 0; i < arr.Len(); i++ {
 			arr.Set(i, value.Number(value.ParseFloat(arr.Get(i))))
 		}
-		return arg(a, 0), nil
+		return Arg(a, 0), nil
 	}
 	m["配列シャッフル"] = func(_ Context, a []value.Value) (value.Value, error) {
-		arr, ok := arg(a, 0).Array()
+		arr, ok := Arg(a, 0).Array()
 		if !ok {
 			return value.Undefined(), errors.New("『配列シャッフル』で配列以外が指定されました。")
 		}
 		shuffleArray(arr, rand.IntN)
-		return arg(a, 0), nil
+		return Arg(a, 0), nil
 	}
 
 	m["配列逆順"] = func(_ Context, a []value.Value) (value.Value, error) {
-		arr, ok := arg(a, 0).Array()
+		arr, ok := Arg(a, 0).Array()
 		if !ok {
 			return value.Undefined(), errors.New("『配列逆順』で配列以外が指定されました。")
 		}
 		arr.Reverse()
-		return arg(a, 0), nil
+		return Arg(a, 0), nil
 	}
 
 	// --- 集計 ---
 
 	m["配列合計"] = func(_ Context, a []value.Value) (value.Value, error) {
-		arr, ok := arg(a, 0).Array()
+		arr, ok := Arg(a, 0).Array()
 		if !ok {
 			return value.Undefined(), errors.New("『配列合計』で配列変数以外の値が指定されました。")
 		}
@@ -207,11 +207,11 @@ func arrayImpls(m map[string]Impl) {
 	// --- 生成 ---
 
 	m["配列連番作成"] = func(_ Context, a []value.Value) (value.Value, error) {
-		from, err := rangeEndpoint(arg(a, 0))
+		from, err := rangeEndpoint(Arg(a, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}
-		to, err := rangeEndpoint(arg(a, 1))
+		to, err := rangeEndpoint(Arg(a, 1))
 		if err != nil {
 			return value.Undefined(), err
 		}
@@ -228,51 +228,51 @@ func arrayImpls(m map[string]Impl) {
 	}
 
 	m["配列要素作成"] = func(_ Context, a []value.Value) (value.Value, error) {
-		return makeArrayShape(arg(a, 0), arg(a, 1)), nil
+		return makeArrayShape(Arg(a, 0), Arg(a, 1)), nil
 	}
 
 	m["配列複製"] = func(_ Context, a []value.Value) (value.Value, error) {
-		return cloneValue(arg(a, 0)), nil
+		return cloneValue(Arg(a, 0)), nil
 	}
 	m["配列範囲コピー"] = func(_ Context, a []value.Value) (value.Value, error) {
-		got, err := arrayReference(arg(a, 0), arg(a, 1))
+		got, err := arrayReference(Arg(a, 0), Arg(a, 1))
 		if err != nil {
 			return value.Undefined(), err
 		}
 		return cloneValue(got), nil
 	}
 	m["参照"] = func(_ Context, a []value.Value) (value.Value, error) {
-		return arrayReference(arg(a, 0), arg(a, 1))
+		return arrayReference(Arg(a, 0), Arg(a, 1))
 	}
 	m["配列参照"] = m["参照"]
 	m["配列足"] = func(_ Context, a []value.Value) (value.Value, error) {
-		left, ok := arg(a, 0).Array()
+		left, ok := Arg(a, 0).Array()
 		if !ok {
-			return cloneValue(arg(a, 0)), nil
+			return cloneValue(Arg(a, 0)), nil
 		}
 		items := make([]value.Value, 0, left.Len())
 		for i := 0; i < left.Len(); i++ {
 			items = append(items, left.Get(i))
 		}
-		if right, ok := arg(a, 1).Array(); ok {
+		if right, ok := Arg(a, 1).Array(); ok {
 			for i := 0; i < right.Len(); i++ {
 				items = append(items, right.Get(i))
 			}
 		} else {
-			items = append(items, arg(a, 1))
+			items = append(items, Arg(a, 1))
 		}
 		return value.ArrayValue(value.NewArray(items...)), nil
 	}
 	m["配列入替"] = func(_ Context, a []value.Value) (value.Value, error) {
-		arr, ok := arg(a, 0).Array()
+		arr, ok := Arg(a, 0).Array()
 		if !ok {
 			return value.Undefined(), errors.New("『配列入替』の第1引数には配列を指定してください。")
 		}
-		i, j := int(value.ToNumber(arg(a, 1))), int(value.ToNumber(arg(a, 2)))
+		i, j := int(value.ToNumber(Arg(a, 1))), int(value.ToNumber(Arg(a, 2)))
 		x, y := arr.Get(i), arr.Get(j)
 		arr.Set(i, y)
 		arr.Set(j, x)
-		return arg(a, 0), nil
+		return Arg(a, 0), nil
 	}
 
 	// --- 関数を受け取る命令 ---
@@ -292,12 +292,12 @@ func arrayImpls(m map[string]Impl) {
 		})
 	}
 	m["配列カスタムソート"] = func(ctx Context, a []value.Value) (value.Value, error) {
-		fn, ok := arg(a, 0).Func()
-		if !ok && arg(a, 0).Kind() == value.KindString {
-			fn = ctx.FindFunc(value.ToString(arg(a, 0)))
+		fn, ok := Arg(a, 0).Func()
+		if !ok && Arg(a, 0).Kind() == value.KindString {
+			fn = ctx.FindFunc(value.ToString(Arg(a, 0)))
 			ok = fn != nil
 		}
-		arr, arrOK := arg(a, 1).Array()
+		arr, arrOK := Arg(a, 1).Array()
 		if !ok || !arrOK {
 			return value.Undefined(), errors.New("『配列カスタムソート』には関数と配列を指定する必要があります。")
 		}
@@ -316,7 +316,7 @@ func arrayImpls(m map[string]Impl) {
 		if callErr != nil {
 			return value.Undefined(), callErr
 		}
-		return arg(a, 1), nil
+		return Arg(a, 1), nil
 	}
 
 	// --- 二次元配列処理 ---
@@ -327,11 +327,11 @@ func arrayImpls(m map[string]Impl) {
 	})
 	m["表完全一致ピックアップ"] = tableFilter(value.StrictEquals)
 	m["表検索"] = func(_ Context, a []value.Value) (value.Value, error) {
-		table, err := requireTable("表検索", arg(a, 0))
+		table, err := requireTable("表検索", Arg(a, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}
-		col, start, wanted := arg(a, 1), int(value.ToNumber(arg(a, 2))), arg(a, 3)
+		col, start, wanted := Arg(a, 1), int(value.ToNumber(Arg(a, 2))), Arg(a, 3)
 		for i := max(start, 0); i < table.Len(); i++ {
 			if value.StrictEquals(tableCell(table.Get(i), col), wanted) {
 				return value.Number(float64(i)), nil
@@ -340,7 +340,7 @@ func arrayImpls(m map[string]Impl) {
 		return value.Number(-1), nil
 	}
 	m["表列数"] = func(_ Context, a []value.Value) (value.Value, error) {
-		table, err := requireTable("表列数", arg(a, 0))
+		table, err := requireTable("表列数", Arg(a, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}
@@ -353,32 +353,32 @@ func arrayImpls(m map[string]Impl) {
 		return value.Number(float64(cols)), nil
 	}
 	m["表行数"] = func(_ Context, a []value.Value) (value.Value, error) {
-		table, err := requireTable("表行数", arg(a, 0))
+		table, err := requireTable("表行数", Arg(a, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}
 		return value.Number(float64(table.Len())), nil
 	}
 	m["表行列交換"] = func(_ Context, a []value.Value) (value.Value, error) {
-		table, err := requireTable("表行列交換", arg(a, 0))
+		table, err := requireTable("表行列交換", Arg(a, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}
 		return transposeTable("表行列交換", table, false)
 	}
 	m["表右回転"] = func(_ Context, a []value.Value) (value.Value, error) {
-		table, err := requireTable("表右回転", arg(a, 0))
+		table, err := requireTable("表右回転", Arg(a, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}
 		return transposeTable("表右回転", table, true)
 	}
 	m["表重複削除"] = func(_ Context, a []value.Value) (value.Value, error) {
-		table, err := requireTable("表重複削除", arg(a, 0))
+		table, err := requireTable("表重複削除", Arg(a, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}
-		col := arg(a, 1)
+		col := Arg(a, 1)
 		seen := map[string]bool{}
 		rows := make([]value.Value, 0, table.Len())
 		for i := 0; i < table.Len(); i++ {
@@ -391,11 +391,11 @@ func arrayImpls(m map[string]Impl) {
 		return value.ArrayValue(value.NewArray(rows...)), nil
 	}
 	m["表列取得"] = func(_ Context, a []value.Value) (value.Value, error) {
-		table, err := requireTable("表列取得", arg(a, 0))
+		table, err := requireTable("表列取得", Arg(a, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}
-		col := arg(a, 1)
+		col := Arg(a, 1)
 		items := make([]value.Value, table.Len())
 		for i := range items {
 			items[i] = tableCell(table.Get(i), col)
@@ -403,15 +403,15 @@ func arrayImpls(m map[string]Impl) {
 		return value.ArrayValue(value.NewArray(items...)), nil
 	}
 	m["表列挿入"] = func(_ Context, a []value.Value) (value.Value, error) {
-		table, err := requireTable("表列挿入", arg(a, 0))
-		column, ok := arg(a, 2).Array()
+		table, err := requireTable("表列挿入", Arg(a, 0))
+		column, ok := Arg(a, 2).Array()
 		if err != nil || !ok {
 			if err != nil {
 				return value.Undefined(), err
 			}
 			return value.Undefined(), errors.New("『表列挿入』の挿入値には配列を指定する必要があります。")
 		}
-		at := int(value.ToNumber(arg(a, 1)))
+		at := int(value.ToNumber(Arg(a, 1)))
 		rows := make([]value.Value, 0, table.Len())
 		for i := 0; i < table.Len(); i++ {
 			row, ok := table.Get(i).Array()
@@ -425,11 +425,11 @@ func arrayImpls(m map[string]Impl) {
 		return value.ArrayValue(value.NewArray(rows...)), nil
 	}
 	m["表列削除"] = func(_ Context, a []value.Value) (value.Value, error) {
-		table, err := requireTable("表列削除", arg(a, 0))
+		table, err := requireTable("表列削除", Arg(a, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}
-		at := int(value.ToNumber(arg(a, 1)))
+		at := int(value.ToNumber(Arg(a, 1)))
 		rows := make([]value.Value, 0, table.Len())
 		for i := 0; i < table.Len(); i++ {
 			row, ok := table.Get(i).Array()
@@ -443,22 +443,22 @@ func arrayImpls(m map[string]Impl) {
 		return value.ArrayValue(value.NewArray(rows...)), nil
 	}
 	m["表列合計"] = func(_ Context, a []value.Value) (value.Value, error) {
-		table, err := requireTable("表列合計", arg(a, 0))
+		table, err := requireTable("表列合計", Arg(a, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}
-		col, total := arg(a, 1), 0.0
+		col, total := Arg(a, 1), 0.0
 		for i := 0; i < table.Len(); i++ {
 			total += value.ToNumber(tableCell(table.Get(i), col))
 		}
 		return value.Number(total), nil
 	}
 	m["表曖昧検索"] = func(_ Context, a []value.Value) (value.Value, error) {
-		table, err := requireTable("表曖昧検索", arg(a, 0))
+		table, err := requireTable("表曖昧検索", Arg(a, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}
-		start, col := int(value.ToNumber(arg(a, 1))), arg(a, 2)
+		start, col := int(value.ToNumber(Arg(a, 1))), Arg(a, 2)
 		re, err := regexp.Compile(str(a, 3))
 		if err != nil {
 			return value.Undefined(), err
@@ -471,11 +471,11 @@ func arrayImpls(m map[string]Impl) {
 		return value.Number(-1), nil
 	}
 	m["表正規表現ピックアップ"] = func(_ Context, a []value.Value) (value.Value, error) {
-		table, err := requireTable("表正規表現ピックアップ", arg(a, 0))
+		table, err := requireTable("表正規表現ピックアップ", Arg(a, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}
-		col := arg(a, 1)
+		col := Arg(a, 1)
 		re, err := regexp.Compile(str(a, 2))
 		if err != nil {
 			return value.Undefined(), err
@@ -545,28 +545,28 @@ func tableCell(row, col value.Value) value.Value {
 
 func tableSort(numeric bool) Impl {
 	return func(_ Context, a []value.Value) (value.Value, error) {
-		table, err := requireTable("表ソート", arg(a, 0))
+		table, err := requireTable("表ソート", Arg(a, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}
-		col := arg(a, 1)
+		col := Arg(a, 1)
 		table.SortStable(func(x, y value.Value) bool {
 			if numeric {
 				return value.ToNumber(tableCell(x, col)) < value.ToNumber(tableCell(y, col))
 			}
 			return value.ToString(tableCell(x, col)) < value.ToString(tableCell(y, col))
 		})
-		return arg(a, 0), nil
+		return Arg(a, 0), nil
 	}
 }
 
 func tableFilter(match func(cell, wanted value.Value) bool) Impl {
 	return func(_ Context, a []value.Value) (value.Value, error) {
-		table, err := requireTable("表ピックアップ", arg(a, 0))
+		table, err := requireTable("表ピックアップ", Arg(a, 0))
 		if err != nil {
 			return value.Undefined(), err
 		}
-		col, wanted := arg(a, 1), arg(a, 2)
+		col, wanted := Arg(a, 1), Arg(a, 2)
 		rows := make([]value.Value, 0)
 		for i := 0; i < table.Len(); i++ {
 			if match(tableCell(table.Get(i), col), wanted) {
@@ -726,15 +726,15 @@ func jsSpliceBounds(n int, first, last float64) (int, int) {
 // eachElement runs a function value over every element of an array and lets
 // collect decide what to keep. 『配列マップ』 and 『配列フィルタ』 differ only there.
 func eachElement(ctx Context, a []value.Value, collect func(out *[]value.Value, item, got value.Value)) (value.Value, error) {
-	fn, ok := arg(a, 0).Func()
-	if !ok && arg(a, 0).Kind() == value.KindString {
-		fn = ctx.FindFunc(value.ToString(arg(a, 0)))
+	fn, ok := Arg(a, 0).Func()
+	if !ok && Arg(a, 0).Kind() == value.KindString {
+		fn = ctx.FindFunc(value.ToString(Arg(a, 0)))
 		ok = fn != nil
 	}
 	if !ok {
 		return value.Undefined(), errors.New("配列に適用する関数が関数ではありません。")
 	}
-	arr, ok := arg(a, 1).Array()
+	arr, ok := Arg(a, 1).Array()
 	if !ok {
 		return value.Undefined(), errors.New("配列以外が指定されました。")
 	}
@@ -818,7 +818,7 @@ func makeArrayShape(item, shape value.Value) value.Value {
 // reduceNumbers builds 『配列最大値』 and 『配列最小値』.
 func reduceNumbers(f func(a, b float64) float64) Impl {
 	return func(_ Context, a []value.Value) (value.Value, error) {
-		arr, ok := arg(a, 0).Array()
+		arr, ok := Arg(a, 0).Array()
 		if !ok || arr.Len() == 0 {
 			return value.Undefined(), errors.New("空の配列は集計できません。")
 		}

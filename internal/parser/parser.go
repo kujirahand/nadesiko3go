@@ -2,6 +2,7 @@ package parser
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/kujirahand/nadesiko3go/internal/ast"
@@ -202,7 +203,7 @@ func (p *Parser) ySentence() *ast.Node {
 			// もし文の条件として関数呼び出しがある場合
 			return p.yIfThen(c1, condMap)
 		}
-		if containsString(RenbunJosi, c1.Josi) {
+		if slices.Contains(RenbunJosi, c1.Josi) {
 			// 連文をblockとして接続する(もし構文などのため)
 			if len(p.stack) >= 1 {
 				p.failNode(p.makeStackBalanceReport(), c1)

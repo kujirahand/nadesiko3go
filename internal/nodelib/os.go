@@ -92,7 +92,7 @@ func osCommands(m map[string]command) {
 			return value.Undefined(), errors.New("『標準入力取得時』命令で標準入力が取得できません。")
 		}
 		ctx.SetSysVar("対象", value.String(line))
-		if fn, ok := toFunc(ctx, argAt(a, 0)); ok {
+		if fn, ok := toFunc(ctx, stdlib.Arg(a, 0)); ok {
 			return ctx.CallFunc(fn, []value.Value{value.String(line)})
 		}
 		return value.Undefined(), nil
@@ -113,14 +113,14 @@ func osCommands(m map[string]command) {
 
 	m["強制終了"] = command{josi: [][]string{{"で", "の"}}, returnNone: true, // @指定した終了コードで即座にプロセスを終了する // @きょうせいしゅうりょう
 		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
-			ctx.Exit(int(value.ToNumber(argAt(a, 0))))
+			ctx.Exit(int(value.ToNumber(stdlib.Arg(a, 0))))
 			return value.Undefined(), nil
 		}}
 	m["プロセス終"] = m["強制終了"]
 
 	m["強制終了時"] = command{josi: [][]string{{"を", "の", "で"}}, returnNone: true,
 		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
-			fn, ok := toFunc(ctx, argAt(a, 0))
+			fn, ok := toFunc(ctx, stdlib.Arg(a, 0))
 			if !ok {
 				return value.Undefined(), nil
 			}
@@ -205,7 +205,7 @@ func osCommands(m map[string]command) {
 			return value.Undefined(), err
 		}
 		ctx.SetSysVar("対象", out)
-		if fn, ok := toFunc(ctx, argAt(a, 0)); ok {
+		if fn, ok := toFunc(ctx, stdlib.Arg(a, 0)); ok {
 			return ctx.CallFunc(fn, []value.Value{out})
 		}
 		return out, nil
@@ -218,8 +218,8 @@ func osCommands(m map[string]command) {
 
 	m["ASSERT等"] = command{josi: [][]string{{"と"}, {"が"}}, returnNone: true,
 		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
-			v1 := argAt(a, 0)
-			v2 := argAt(a, 1)
+			v1 := stdlib.Arg(a, 0)
+			v2 := stdlib.Arg(a, 1)
 			if !value.LooseEquals(v1, v2) {
 				return value.Undefined(), fmt.Errorf("ASSERT失敗: 『%s』と『%s』が一致しません。", value.ToString(v1), value.ToString(v2))
 			}
@@ -247,7 +247,7 @@ func promptValue(input string) value.Value {
 
 // runCommand runs a shell command and returns what it printed.
 func runCommand(_ stdlib.Context, a []value.Value) (value.Value, error) {
-	if options, ok := argAt(a, 0).Dict(); ok {
+	if options, ok := stdlib.Arg(a, 0).Dict(); ok {
 		return runCommandOptions(options)
 	}
 	line := str(a, 0)
@@ -322,13 +322,6 @@ func windowsStartLine(target string) string {
 	target = strings.ReplaceAll(target, "%", "%%")
 	target = strings.ReplaceAll(target, `"`, "")
 	return `start "" "` + target + `"`
-}
-
-func argAt(args []value.Value, i int) value.Value {
-	if i < 0 || i >= len(args) {
-		return value.Undefined()
-	}
-	return args[i]
 }
 
 func isNaN(f float64) bool { return f != f }

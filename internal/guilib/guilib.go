@@ -464,11 +464,11 @@ func (p *Plugin) cmdChangeWindow(_ stdlib.Context, args []value.Value) (value.Va
 	if p.windows == nil {
 		return value.Undefined(), errors.New("『ウィンドウ変更』はgonako-guiのウィンドウ内でのみ使えます")
 	}
-	settings, err := ParseWindowSettings(arg(args, 0))
+	settings, err := ParseWindowSettings(stdlib.Arg(args, 0))
 	if err != nil {
 		return value.Undefined(), err
 	}
-	handle, err := windowHandle(arg(args, 1))
+	handle, err := windowHandle(stdlib.Arg(args, 1))
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -479,7 +479,7 @@ func (p *Plugin) cmdGetWindow(_ stdlib.Context, args []value.Value) (value.Value
 	if p.windows == nil {
 		return value.Undefined(), errors.New("『ウィンドウ取得』はgonako-guiのウィンドウ内でのみ使えます")
 	}
-	handle, err := windowHandle(arg(args, 0))
+	handle, err := windowHandle(stdlib.Arg(args, 0))
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -492,7 +492,7 @@ func (p *Plugin) cmdGetWindow(_ stdlib.Context, args []value.Value) (value.Value
 
 func (p *Plugin) cmdConfirm(ctx stdlib.Context, args []value.Value) (value.Value, error) {
 	if dialogs, ok := ctx.(stdlib.DialogContext); ok {
-		_, accepted, supported, err := dialogs.ShowDialog("confirm", value.ToString(arg(args, 0)))
+		_, accepted, supported, err := dialogs.ShowDialog("confirm", value.ToString(stdlib.Arg(args, 0)))
 		if err != nil {
 			return value.Undefined(), err
 		}
@@ -523,7 +523,7 @@ func parseChoiceArgs(v value.Value) (label string, items []string) {
 }
 
 func (p *Plugin) showChoiceDialog(ctx stdlib.Context, kind string, args []value.Value) (value.Value, error) {
-	label, items := parseChoiceArgs(arg(args, 0))
+	label, items := parseChoiceArgs(stdlib.Arg(args, 0))
 	payload, err := json.Marshal(choiceDialogPayload{Label: label, Items: items})
 	if err != nil {
 		return value.String(""), err
@@ -558,8 +558,8 @@ type customDialogPayload struct {
 }
 
 func (p *Plugin) cmdCustomDialog(ctx stdlib.Context, args []value.Value) (value.Value, error) {
-	html := value.ToString(arg(args, 0))
-	items := valuesFromArray(arg(args, 1))
+	html := value.ToString(stdlib.Arg(args, 0))
+	items := valuesFromArray(stdlib.Arg(args, 1))
 	// json.Marshalは既定でHTMLの`<`>`&`をエスケープしてしまうため、
 	// HTML文字列をそのままJavaScript側へ届けられるようEscapeHTMLを切る。
 	var buf bytes.Buffer
@@ -584,7 +584,7 @@ func (p *Plugin) cmdCustomDialog(ctx stdlib.Context, args []value.Value) (value.
 }
 
 func (p *Plugin) cmdDisplayHTML(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	p.screen.DisplayHTML(value.ToString(arg(args, 0)))
+	p.screen.DisplayHTML(value.ToString(stdlib.Arg(args, 0)))
 	return value.Undefined(), nil
 }
 
@@ -601,7 +601,7 @@ func (p *Plugin) cmdSetDOMParentAlias(ctx stdlib.Context, args []value.Value) (v
 }
 
 func (p *Plugin) setDOMParent(ctx stdlib.Context, args []value.Value, command string) (value.Value, error) {
-	handle, err := p.resolveDOMParent(arg(args, 0), command)
+	handle, err := p.resolveDOMParent(stdlib.Arg(args, 0), command)
 	if err != nil {
 		return value.Null(), err
 	}
@@ -696,7 +696,7 @@ func validDOMTag(tag string) bool {
 }
 
 func (p *Plugin) cmdSetDOMSkin(ctx stdlib.Context, args []value.Value) (value.Value, error) {
-	skin := value.ToString(arg(args, 0))
+	skin := value.ToString(stdlib.Arg(args, 0))
 	usable := p.domSkinVarUsable(ctx)
 	p.domSkinMu.Lock()
 	p.domSkin = skin
@@ -797,7 +797,7 @@ func (p *Plugin) createPart(ctx stdlib.Context, command, tag, text, html, name s
 }
 
 func (p *Plugin) cmdCreateDOMPart(ctx stdlib.Context, args []value.Value) (value.Value, error) {
-	target := arg(args, 0)
+	target := stdlib.Arg(args, 0)
 	if _, isString := target.String(); !isString {
 		handle, err := handleValue(target)
 		if err != nil {
@@ -820,7 +820,7 @@ func (p *Plugin) cmdCreateDOMPart(ctx stdlib.Context, args []value.Value) (value
 }
 
 func (p *Plugin) cmdCreateDOMElement(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	tag := strings.TrimSpace(value.ToString(arg(args, 0)))
+	tag := strings.TrimSpace(value.ToString(stdlib.Arg(args, 0)))
 	if !validDOMTag(tag) {
 		return value.Undefined(), fmt.Errorf("『DOM要素作成』のタグ名『%s』が不正です。", tag)
 	}
@@ -829,7 +829,7 @@ func (p *Plugin) cmdCreateDOMElement(_ stdlib.Context, args []value.Value) (valu
 }
 
 func (p *Plugin) cmdRemoveDOMPart(ctx stdlib.Context, args []value.Value) (value.Value, error) {
-	target := arg(args, 0)
+	target := stdlib.Arg(args, 0)
 	handle := 0
 	if selector, ok := target.String(); ok {
 		var found bool
@@ -860,23 +860,23 @@ func (p *Plugin) cmdRemoveDOMPart(ctx stdlib.Context, args []value.Value) (value
 }
 
 func (p *Plugin) cmdCreateLabel(ctx stdlib.Context, args []value.Value) (value.Value, error) {
-	return p.createPart(ctx, "ラベル作成", "span", value.ToString(arg(args, 0)), "", "")
+	return p.createPart(ctx, "ラベル作成", "span", value.ToString(stdlib.Arg(args, 0)), "", "")
 }
 
 func (p *Plugin) cmdCreateEditor(ctx stdlib.Context, args []value.Value) (value.Value, error) {
-	return p.createPart(ctx, "エディタ作成", "input", value.ToString(arg(args, 0)), "", "")
+	return p.createPart(ctx, "エディタ作成", "input", value.ToString(stdlib.Arg(args, 0)), "", "")
 }
 
 func (p *Plugin) cmdCreateTextArea(ctx stdlib.Context, args []value.Value) (value.Value, error) {
-	return p.createPart(ctx, "テキストエリア作成", "textarea", value.ToString(arg(args, 0)), "", "")
+	return p.createPart(ctx, "テキストエリア作成", "textarea", value.ToString(stdlib.Arg(args, 0)), "", "")
 }
 
 func (p *Plugin) cmdCreateButton(ctx stdlib.Context, args []value.Value) (value.Value, error) {
-	return p.createPart(ctx, "ボタン作成", "button", value.ToString(arg(args, 0)), "", "")
+	return p.createPart(ctx, "ボタン作成", "button", value.ToString(stdlib.Arg(args, 0)), "", "")
 }
 
 func (p *Plugin) cmdCreateSubmit(ctx stdlib.Context, args []value.Value) (value.Value, error) {
-	return p.createPart(ctx, "送信ボタン作成", "submit", value.ToString(arg(args, 0)), "", "")
+	return p.createPart(ctx, "送信ボタン作成", "submit", value.ToString(stdlib.Arg(args, 0)), "", "")
 }
 
 func (p *Plugin) cmdCreateForm(ctx stdlib.Context, args []value.Value) (value.Value, error) {
@@ -884,13 +884,13 @@ func (p *Plugin) cmdCreateForm(ctx stdlib.Context, args []value.Value) (value.Va
 	if err != nil {
 		return value.Undefined(), err
 	}
-	if attrs, ok := arg(args, 0).Dict(); ok && attrs != nil {
-		values, err := stringMap(arg(args, 0))
+	if attrs, ok := stdlib.Arg(args, 0).Dict(); ok && attrs != nil {
+		values, err := stringMap(stdlib.Arg(args, 0))
 		if err == nil {
 			_ = p.screen.setAttributes(form, values)
 		}
 	}
-	for _, row := range formRows(arg(args, 1)) {
+	for _, row := range formRows(stdlib.Arg(args, 1)) {
 		p.screen.create("label", row[0], "", "", form)
 		editor := p.screen.create("input", row[1], "", row[0], form)
 		_ = p.screen.setAttributes(editor, map[string]string{"name": row[0]})
@@ -905,7 +905,7 @@ func (p *Plugin) cmdCreateCanvas(ctx stdlib.Context, args []value.Value) (value.
 		return value.Undefined(), err
 	}
 	width, height := value.Undefined(), value.Undefined()
-	if size, ok := arg(args, 0).Array(); ok && size != nil {
+	if size, ok := stdlib.Arg(args, 0).Array(); ok && size != nil {
 		width, height = size.Get(0), size.Get(1)
 	}
 	dimensions := map[string]string{"width": value.ToString(width), "height": value.ToString(height)}
@@ -919,7 +919,7 @@ func (p *Plugin) cmdCreateCanvas(ctx stdlib.Context, args []value.Value) (value.
 }
 
 func (p *Plugin) cmdCreateImage(ctx stdlib.Context, args []value.Value) (value.Value, error) {
-	return p.createAttributedPart(ctx, "画像作成", "img", "", map[string]string{"src": value.ToString(arg(args, 0))})
+	return p.createAttributedPart(ctx, "画像作成", "img", "", map[string]string{"src": value.ToString(stdlib.Arg(args, 0))})
 }
 
 func (p *Plugin) cmdCreateBreak(ctx stdlib.Context, _ []value.Value) (value.Value, error) {
@@ -936,7 +936,7 @@ func (p *Plugin) cmdCreateCheckbox(ctx stdlib.Context, args []value.Value) (valu
 	input := p.screen.createWithAttributes("input", "on", "", "", wrapper, map[string]string{
 		"type": "checkbox", "id": inputID,
 	})
-	p.screen.createWithAttributes("label", value.ToString(arg(args, 0)), "", "", wrapper, map[string]string{"for": inputID})
+	p.screen.createWithAttributes("label", value.ToString(stdlib.Arg(args, 0)), "", "", wrapper, map[string]string{"for": inputID})
 	if err := p.finishPart(ctx, "span", wrapper, parent); err != nil {
 		return value.Undefined(), err
 	}
@@ -961,7 +961,7 @@ func (p *Plugin) cmdCreateSelect(ctx stdlib.Context, args []value.Value) (value.
 		return value.Undefined(), err
 	}
 	h := p.screen.create("select", "", "", "", parent)
-	p.screen.appendOptions(h, valuesFromArray(arg(args, 0)))
+	p.screen.appendOptions(h, valuesFromArray(stdlib.Arg(args, 0)))
 	if err := p.finishPart(ctx, "select", h, parent); err != nil {
 		return value.Undefined(), err
 	}
@@ -969,7 +969,7 @@ func (p *Plugin) cmdCreateSelect(ctx stdlib.Context, args []value.Value) (value.
 }
 
 func (p *Plugin) cmdSetSelectItems(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	target := arg(args, 1)
+	target := stdlib.Arg(args, 1)
 	var handle int
 	if selector, ok := target.String(); ok {
 		var found bool
@@ -984,7 +984,7 @@ func (p *Plugin) cmdSetSelectItems(_ stdlib.Context, args []value.Value) (value.
 			return value.Undefined(), err
 		}
 	}
-	return value.Undefined(), p.screen.replaceOptions(handle, valuesFromArray(arg(args, 0)))
+	return value.Undefined(), p.screen.replaceOptions(handle, valuesFromArray(stdlib.Arg(args, 0)))
 }
 
 func (p *Plugin) createAttributedPart(ctx stdlib.Context, command, tag, text string, attrs map[string]string) (value.Value, error) {
@@ -1009,12 +1009,12 @@ func (p *Plugin) cmdCreateDateInput(ctx stdlib.Context, _ []value.Value) (value.
 }
 
 func (p *Plugin) cmdCreatePasswordInput(ctx stdlib.Context, args []value.Value) (value.Value, error) {
-	return p.createAttributedPart(ctx, "パスワード入力エディタ作成", "input", value.ToString(arg(args, 0)), map[string]string{"type": "password"})
+	return p.createAttributedPart(ctx, "パスワード入力エディタ作成", "input", value.ToString(stdlib.Arg(args, 0)), map[string]string{"type": "password"})
 }
 
 func (p *Plugin) cmdCreateRangeInput(ctx stdlib.Context, args []value.Value) (value.Value, error) {
 	minimum, maximum, initial := value.Number(0), value.Number(100), value.Number(50)
-	if ranges, ok := arg(args, 0).Array(); ok && ranges != nil && ranges.Len() >= 2 {
+	if ranges, ok := stdlib.Arg(args, 0).Array(); ok && ranges != nil && ranges.Len() >= 2 {
 		minimum, maximum = ranges.Get(0), ranges.Get(1)
 		if ranges.Len() >= 3 {
 			initial = ranges.Get(2)
@@ -1028,15 +1028,15 @@ func (p *Plugin) cmdCreateRangeInput(ctx stdlib.Context, args []value.Value) (va
 }
 
 func (p *Plugin) cmdSetText(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	h, err := handleValue(arg(args, 0))
+	h, err := handleValue(stdlib.Arg(args, 0))
 	if err != nil {
 		return value.Undefined(), err
 	}
-	return value.Undefined(), p.screen.setText(h, value.ToString(arg(args, 1)))
+	return value.Undefined(), p.screen.setText(h, value.ToString(stdlib.Arg(args, 1)))
 }
 
 func (p *Plugin) cmdGetText(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	h, err := handleValue(arg(args, 0))
+	h, err := handleValue(stdlib.Arg(args, 0))
 	if err != nil {
 		return value.String(""), err
 	}
@@ -1045,15 +1045,15 @@ func (p *Plugin) cmdGetText(_ stdlib.Context, args []value.Value) (value.Value, 
 }
 
 func (p *Plugin) cmdSetChecked(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	h, err := handleValue(arg(args, 0))
+	h, err := handleValue(stdlib.Arg(args, 0))
 	if err != nil {
 		return value.Undefined(), err
 	}
-	return value.Undefined(), p.screen.setChecked(h, value.ToBool(arg(args, 1)))
+	return value.Undefined(), p.screen.setChecked(h, value.ToBool(stdlib.Arg(args, 1)))
 }
 
 func (p *Plugin) cmdGetChecked(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	h, err := handleValue(arg(args, 0))
+	h, err := handleValue(stdlib.Arg(args, 0))
 	if err != nil {
 		return value.Bool(false), err
 	}
@@ -1062,11 +1062,11 @@ func (p *Plugin) cmdGetChecked(_ stdlib.Context, args []value.Value) (value.Valu
 }
 
 func (p *Plugin) cmdSetStyles(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	h, err := handleValue(arg(args, 0))
+	h, err := handleValue(stdlib.Arg(args, 0))
 	if err != nil {
 		return value.Undefined(), err
 	}
-	styles, err := stringMap(arg(args, 1))
+	styles, err := stringMap(stdlib.Arg(args, 1))
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -1074,20 +1074,20 @@ func (p *Plugin) cmdSetStyles(_ stdlib.Context, args []value.Value) (value.Value
 }
 
 func (p *Plugin) cmdSetAttribute(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	h, err := handleValue(arg(args, 0))
+	h, err := handleValue(stdlib.Arg(args, 0))
 	if err != nil {
 		return value.Undefined(), err
 	}
-	attrs := map[string]string{value.ToString(arg(args, 1)): value.ToString(arg(args, 2))}
+	attrs := map[string]string{value.ToString(stdlib.Arg(args, 1)): value.ToString(stdlib.Arg(args, 2))}
 	return value.Undefined(), p.screen.setAttributes(h, attrs)
 }
 
 func (p *Plugin) cmdSetAttributes(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	h, err := handleValue(arg(args, 0))
+	h, err := handleValue(stdlib.Arg(args, 0))
 	if err != nil {
 		return value.Undefined(), err
 	}
-	attrs, err := stringMap(arg(args, 1))
+	attrs, err := stringMap(stdlib.Arg(args, 1))
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -1095,14 +1095,14 @@ func (p *Plugin) cmdSetAttributes(_ stdlib.Context, args []value.Value) (value.V
 }
 
 func (p *Plugin) cmdGetElementByID(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	if handle, ok := p.screen.queryByID(value.ToString(arg(args, 0))); ok {
+	if handle, ok := p.screen.queryByID(value.ToString(stdlib.Arg(args, 0))); ok {
 		return value.Number(float64(handle)), nil
 	}
 	return value.Null(), nil
 }
 
 func (p *Plugin) cmdGetElement(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	query := arg(args, 0)
+	query := stdlib.Arg(args, 0)
 	selector, isString := query.String()
 	if !isString {
 		// TypeScript版と同じく、DOMハンドルが渡された場合はそのまま返す。
@@ -1115,7 +1115,7 @@ func (p *Plugin) cmdGetElement(_ stdlib.Context, args []value.Value) (value.Valu
 }
 
 func (p *Plugin) cmdGetAllElements(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	handles := p.screen.queryAll(value.ToString(arg(args, 0)))
+	handles := p.screen.queryAll(value.ToString(stdlib.Arg(args, 0)))
 	values := make([]value.Value, len(handles))
 	for i, handle := range handles {
 		values[i] = value.Number(float64(handle))
@@ -1124,15 +1124,15 @@ func (p *Plugin) cmdGetAllElements(_ stdlib.Context, args []value.Value) (value.
 }
 
 func (p *Plugin) cmdSetHTML(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	h, err := handleValue(arg(args, 0))
+	h, err := handleValue(stdlib.Arg(args, 0))
 	if err != nil {
 		return value.Undefined(), err
 	}
-	return value.Undefined(), p.screen.setHTML(h, value.ToString(arg(args, 1)))
+	return value.Undefined(), p.screen.setHTML(h, value.ToString(stdlib.Arg(args, 1)))
 }
 
 func (p *Plugin) cmdGetHTML(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	h, err := handleValue(arg(args, 0))
+	h, err := handleValue(stdlib.Arg(args, 0))
 	if err != nil {
 		return value.String(""), err
 	}
@@ -1141,7 +1141,7 @@ func (p *Plugin) cmdGetHTML(_ stdlib.Context, args []value.Value) (value.Value, 
 }
 
 func (p *Plugin) cmdFocus(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	target := arg(args, 0)
+	target := stdlib.Arg(args, 0)
 	if selector, ok := target.String(); ok {
 		h, found := p.screen.query(selector)
 		if !found {
@@ -1160,11 +1160,11 @@ func (p *Plugin) cmdFocus(_ stdlib.Context, args []value.Value) (value.Value, er
 }
 
 func (p *Plugin) bindEvent(ctx stdlib.Context, args []value.Value, event string) (value.Value, error) {
-	fn, err := callable(ctx, arg(args, 0))
+	fn, err := callable(ctx, stdlib.Arg(args, 0))
 	if err != nil {
 		return value.Undefined(), err
 	}
-	h, err := handleValue(arg(args, 1))
+	h, err := handleValue(stdlib.Arg(args, 1))
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -1188,7 +1188,7 @@ func (p *Plugin) cmdOnSubmit(ctx stdlib.Context, args []value.Value) (value.Valu
 }
 
 func (p *Plugin) cmdOnFileDrop(ctx stdlib.Context, args []value.Value) (value.Value, error) {
-	fn, err := callable(ctx, arg(args, 0))
+	fn, err := callable(ctx, stdlib.Arg(args, 0))
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -1198,7 +1198,7 @@ func (p *Plugin) cmdOnFileDrop(ctx stdlib.Context, args []value.Value) (value.Va
 func (p *Plugin) cmdSelectFile(ctx stdlib.Context, args []value.Value) (value.Value, error) {
 	path, err := p.dialogs.open(
 		normalizeDefaultDir(contextBaseDir(ctx)),
-		normalizeExtension(value.ToString(arg(args, 0))),
+		normalizeExtension(value.ToString(stdlib.Arg(args, 0))),
 	)
 	if err != nil {
 		return value.String(""), err
@@ -1207,7 +1207,7 @@ func (p *Plugin) cmdSelectFile(ctx stdlib.Context, args []value.Value) (value.Va
 }
 
 func (p *Plugin) cmdSelectSaveFile(ctx stdlib.Context, args []value.Value) (value.Value, error) {
-	extension := normalizeExtension(value.ToString(arg(args, 0)))
+	extension := normalizeExtension(value.ToString(stdlib.Arg(args, 0)))
 	path, err := p.dialogs.save(normalizeDefaultDir(contextBaseDir(ctx)), defaultFileName(extension), extension)
 	if err != nil {
 		return value.String(""), err
@@ -1216,18 +1216,11 @@ func (p *Plugin) cmdSelectSaveFile(ctx stdlib.Context, args []value.Value) (valu
 }
 
 func (p *Plugin) cmdSelectFolder(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	path, err := p.dialogs.folder(normalizeDefaultDir(value.ToString(arg(args, 0))))
+	path, err := p.dialogs.folder(normalizeDefaultDir(value.ToString(stdlib.Arg(args, 0))))
 	if err != nil {
 		return value.String(""), err
 	}
 	return value.String(path), nil
-}
-
-func arg(args []value.Value, i int) value.Value {
-	if i < 0 || i >= len(args) {
-		return value.Undefined()
-	}
-	return args[i]
 }
 
 type windowConfig struct {
@@ -1361,8 +1354,8 @@ func (p *Plugin) cmdCreateWindow(_ stdlib.Context, args []value.Value) (value.Va
 
 	if len(args) >= 2 {
 		// args[0] = OPTION_OBJ, args[1] = URL
-		optArg := arg(args, 0)
-		urlArg := arg(args, 1)
+		optArg := stdlib.Arg(args, 0)
+		urlArg := stdlib.Arg(args, 1)
 
 		if optArg.Kind() == value.KindDict {
 			cfg = parseWindowConfig(optArg)
@@ -1375,7 +1368,7 @@ func (p *Plugin) cmdCreateWindow(_ stdlib.Context, args []value.Value) (value.Va
 		}
 	} else {
 		// 1引数の場合
-		arg0 := arg(args, 0)
+		arg0 := stdlib.Arg(args, 0)
 		if arg0.Kind() == value.KindDict {
 			cfg = parseWindowConfig(arg0)
 			d, _ := arg0.Dict()

@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -91,7 +92,7 @@ func parseArgSpec(name, spec string) (josi [][]string, template string) {
 			if _, ok := josiMap[pName]; !ok {
 				order = append(order, pName)
 			}
-			if j != "" && !containsString(josiMap[pName], j) {
+			if j != "" && !slices.Contains(josiMap[pName], j) {
 				josiMap[pName] = append(josiMap[pName], j)
 			}
 			if first {
@@ -113,15 +114,6 @@ func parseArgSpec(name, spec string) (josi [][]string, template string) {
 		}
 	}
 	return groups, tmplBuf.String() + name
-}
-
-func containsString(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }
 
 // readCommandJSON は module.exports = {...} からJSON部分だけを取り出して読む。

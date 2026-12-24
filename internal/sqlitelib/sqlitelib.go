@@ -118,15 +118,8 @@ func (p *Plugin) commands() map[string]command {
 	}
 }
 
-func arg(args []value.Value, i int) value.Value {
-	if i < 0 || i >= len(args) {
-		return value.Undefined()
-	}
-	return args[i]
-}
-
 func (p *Plugin) open(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	filename := value.ToString(arg(args, 0))
+	filename := value.ToString(stdlib.Arg(args, 0))
 	db, err := sql.Open("sqlite", filename)
 	if err != nil {
 		return value.Undefined(), err
@@ -162,7 +155,7 @@ func (p *Plugin) close(_ stdlib.Context, _ []value.Value) (value.Value, error) {
 }
 
 func (p *Plugin) switchDB(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	id := int64(value.ToNumber(arg(args, 0)))
+	id := int64(value.ToNumber(stdlib.Arg(args, 0)))
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if id <= 0 || p.dbs[id] == nil {
@@ -175,7 +168,7 @@ func (p *Plugin) switchDB(_ stdlib.Context, args []value.Value) (value.Value, er
 func (p *Plugin) exec(ctx stdlib.Context, args []value.Value) (value.Value, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	_, err := p.execSQLLocked(ctx, value.ToString(arg(args, 0)), arg(args, 1))
+	_, err := p.execSQLLocked(ctx, value.ToString(stdlib.Arg(args, 0)), stdlib.Arg(args, 1))
 	return value.Undefined(), err
 }
 
@@ -200,7 +193,7 @@ func (p *Plugin) execSQLLocked(ctx stdlib.Context, query string, params value.Va
 }
 
 func (p *Plugin) get(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	rows, err := p.query(value.ToString(arg(args, 0)), arg(args, 1), true)
+	rows, err := p.query(value.ToString(stdlib.Arg(args, 0)), stdlib.Arg(args, 1), true)
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -211,7 +204,7 @@ func (p *Plugin) get(_ stdlib.Context, args []value.Value) (value.Value, error) 
 }
 
 func (p *Plugin) all(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	rows, err := p.query(value.ToString(arg(args, 0)), arg(args, 1), false)
+	rows, err := p.query(value.ToString(stdlib.Arg(args, 0)), stdlib.Arg(args, 1), false)
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -220,21 +213,21 @@ func (p *Plugin) all(_ stdlib.Context, args []value.Value) (value.Value, error) 
 
 func (p *Plugin) execCallback(ctx stdlib.Context, args []value.Value) (value.Value, error) {
 	p.mu.Lock()
-	_, err := p.execSQLLocked(ctx, value.ToString(arg(args, 1)), arg(args, 2))
+	_, err := p.execSQLLocked(ctx, value.ToString(stdlib.Arg(args, 1)), stdlib.Arg(args, 2))
 	p.mu.Unlock()
 	if err != nil {
-		return value.Undefined(), fmt.Errorf("SQLITE3実行時のエラー『%s』%w", value.ToString(arg(args, 1)), err)
+		return value.Undefined(), fmt.Errorf("SQLITE3実行時のエラー『%s』%w", value.ToString(stdlib.Arg(args, 1)), err)
 	}
-	return post(ctx, arg(args, 0), nil)
+	return post(ctx, stdlib.Arg(args, 0), nil)
 }
 
 func (p *Plugin) allCallback(ctx stdlib.Context, args []value.Value) (value.Value, error) {
-	rows, err := p.query(value.ToString(arg(args, 1)), arg(args, 2), false)
+	rows, err := p.query(value.ToString(stdlib.Arg(args, 1)), stdlib.Arg(args, 2), false)
 	if err != nil {
 		return value.Undefined(), err
 	}
 	result := value.ArrayValue(value.NewArray(rows...))
-	return post(ctx, arg(args, 0), []value.Value{result})
+	return post(ctx, stdlib.Arg(args, 0), []value.Value{result})
 }
 
 func post(ctx stdlib.Context, callable value.Value, args []value.Value) (value.Value, error) {

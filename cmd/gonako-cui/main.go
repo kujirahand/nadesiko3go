@@ -6,11 +6,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/kujirahand/nadesiko3go/internal/bundle"
@@ -357,7 +358,7 @@ func runDocTests(args []string, stdout, stderr io.Writer) error {
 
 	if failed == 0 {
 		fmt.Fprintf(stdout, "[DocTest] %d件成功・%d件省略・失敗なし。\n", passed, skipped)
-		for _, reason := range sortedCountKeys(skipReasons) {
+		for _, reason := range slices.Sorted(maps.Keys(skipReasons)) {
 			fmt.Fprintf(stdout, "  %s: %d件\n", reason, skipReasons[reason])
 		}
 		return nil
@@ -434,15 +435,6 @@ func existingDocTestTargets(targets []string) []string {
 		}
 	}
 	return existing
-}
-
-func sortedCountKeys(counts map[string]int) []string {
-	keys := make([]string, 0, len(counts))
-	for key := range counts {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 func runBundled() (ran bool, err error) {

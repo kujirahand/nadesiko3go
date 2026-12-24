@@ -62,7 +62,7 @@ func pairArg(cmd string, v value.Value) (int, int, error) {
 
 // handleArg はウィンドウハンドルの引数を検証して返す。
 func handleArg(cmd string, a []value.Value) (int64, error) {
-	n := value.ToNumber(argAt(a, 0))
+	n := value.ToNumber(stdlib.Arg(a, 0))
 	if math.IsNaN(n) || n <= 0 {
 		return 0, fmt.Errorf("%s: ウィンドウハンドルが不正です（『窓ハンドル検索』で取得してください）", cmd)
 	}
@@ -103,7 +103,7 @@ func windowCommands(m map[string]command) {
 			if err != nil {
 				return value.Undefined(), err
 			}
-			x, y, err := pairArg("窓位置移動", argAt(a, 1))
+			x, y, err := pairArg("窓位置移動", stdlib.Arg(a, 1))
 			if err != nil {
 				return value.Undefined(), err
 			}
@@ -135,7 +135,7 @@ func windowCommands(m map[string]command) {
 			if err != nil {
 				return value.Undefined(), err
 			}
-			w, hgt, err := pairArg("窓ハンドルサイズ設定", argAt(a, 1))
+			w, hgt, err := pairArg("窓ハンドルサイズ設定", stdlib.Arg(a, 1))
 			if err != nil {
 				return value.Undefined(), err
 			}

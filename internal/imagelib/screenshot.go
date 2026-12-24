@@ -18,7 +18,7 @@ import (
 // 含む最初のウィンドウを撮影する。該当するウィンドウが見つからない
 // 場合は画面全体と同じ意味になる。
 func (p *Plugin) screenshot(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	target := value.ToString(arg(args, 0))
+	target := value.ToString(stdlib.Arg(args, 0))
 	img, err := captureScreen(target)
 	if err != nil {
 		return value.Undefined(), err

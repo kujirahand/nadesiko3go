@@ -39,7 +39,7 @@ func zipCommands(m map[string]command) {
 		josi:       [][]string{{"へ", "に"}, {"で"}, {"を"}},
 		returnNone: true,
 		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
-			data, err := anyBytes(argAt(a, 2))
+			data, err := anyBytes(stdlib.Arg(a, 2))
 			if err != nil {
 				return value.Undefined(), err
 			}
@@ -53,7 +53,7 @@ func zipCommands(m map[string]command) {
 	m["圧縮"] = command{ // @ファイルまたはフォルダAをZIP形式でBへ圧縮する(Go標準のarchive/zipで処理するため外部ツールは不要) // @あっしゅく
 		josi: [][]string{{"を", "から"}, {"へ", "に", "で"}},
 		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
-			if err := createZipFromValue(argAt(a, 0), str(a, 1)); err != nil {
+			if err := createZipFromValue(stdlib.Arg(a, 0), str(a, 1)); err != nil {
 				return value.Bool(false), err
 			}
 			return value.Bool(true), nil
@@ -79,7 +79,7 @@ func zipCommands(m map[string]command) {
 		josi:       [][]string{{"に", "へ"}},
 		returnNone: true,
 		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
-			ctx.SetSysVar("圧縮解凍ツールパス", argAt(a, 0))
+			ctx.SetSysVar("圧縮解凍ツールパス", stdlib.Arg(a, 0))
 			return value.Undefined(), nil
 		},
 	}
@@ -87,11 +87,11 @@ func zipCommands(m map[string]command) {
 	m["圧縮時"] = command{
 		josi: [][]string{{"で", "の"}, {"を", "から"}, {"に", "へ"}},
 		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
-			if err := createZipFromValue(argAt(a, 1), str(a, 2)); err != nil {
+			if err := createZipFromValue(stdlib.Arg(a, 1), str(a, 2)); err != nil {
 				return value.Bool(false), err
 			}
 			ctx.SetSysVar("対象", value.Bool(true))
-			if fn, ok := toFunc(ctx, argAt(a, 0)); ok {
+			if fn, ok := toFunc(ctx, stdlib.Arg(a, 0)); ok {
 				return ctx.CallFunc(fn, []value.Value{value.Bool(true)})
 			}
 			return value.Bool(true), nil
@@ -110,7 +110,7 @@ func zipCommands(m map[string]command) {
 				return value.Bool(false), err
 			}
 			ctx.SetSysVar("対象", value.Bool(true))
-			if fn, ok := toFunc(ctx, argAt(a, 0)); ok {
+			if fn, ok := toFunc(ctx, stdlib.Arg(a, 0)); ok {
 				return ctx.CallFunc(fn, []value.Value{value.Bool(true)})
 			}
 			return value.Bool(true), nil

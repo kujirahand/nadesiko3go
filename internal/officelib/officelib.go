@@ -128,13 +128,6 @@ func (p *Plugin) commands() map[string]command {
 	}
 }
 
-func arg(args []value.Value, i int) value.Value {
-	if i < 0 || i >= len(args) {
-		return value.Undefined()
-	}
-	return args[i]
-}
-
 func (p *Plugin) newBook(_ stdlib.Context, _ []value.Value) (value.Value, error) {
 	f := excelize.NewFile()
 	p.next++
@@ -144,7 +137,7 @@ func (p *Plugin) newBook(_ stdlib.Context, _ []value.Value) (value.Value, error)
 }
 
 func (p *Plugin) open(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	filename := value.ToString(arg(args, 0))
+	filename := value.ToString(stdlib.Arg(args, 0))
 	f, err := excelize.OpenFile(filename)
 	if err != nil {
 		return value.Undefined(), fmt.Errorf("Excelファイル『%s』を開けません: %w", filename, err)
@@ -165,7 +158,7 @@ func (p *Plugin) save(_ stdlib.Context, args []value.Value) (value.Value, error)
 	if err != nil {
 		return value.Undefined(), err
 	}
-	filename := value.ToString(arg(args, 0))
+	filename := value.ToString(stdlib.Arg(args, 0))
 	if err := b.file.SaveAs(filename); err != nil {
 		return value.Undefined(), fmt.Errorf("Excelファイル『%s』を保存できません: %w", filename, err)
 	}
@@ -181,7 +174,7 @@ func (p *Plugin) saveCSV(_ stdlib.Context, args []value.Value) (value.Value, err
 	if err != nil {
 		return value.Undefined(), err
 	}
-	filename := value.ToString(arg(args, 0))
+	filename := value.ToString(stdlib.Arg(args, 0))
 	f, err := os.Create(filename)
 	if err != nil {
 		return value.Undefined(), fmt.Errorf("CSVファイル『%s』を保存できません: %w", filename, err)
@@ -211,7 +204,7 @@ func (p *Plugin) close(_ stdlib.Context, _ []value.Value) (value.Value, error) {
 }
 
 func (p *Plugin) switchBook(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	id := int64(value.ToNumber(arg(args, 0)))
+	id := int64(value.ToNumber(stdlib.Arg(args, 0)))
 	if p.books[id] == nil {
 		return value.Undefined(), errors.New("エクセルブック切替で指定されたブックは開かれていません。")
 	}
@@ -226,7 +219,7 @@ func (p *Plugin) newSheet(_ stdlib.Context, args []value.Value) (value.Value, er
 		}
 	}
 	b, _ := p.current()
-	name := value.ToString(arg(args, 0))
+	name := value.ToString(stdlib.Arg(args, 0))
 	if name == "" {
 		name = "Sheet" + strconv.Itoa(len(b.file.GetSheetList())+1)
 	}
@@ -244,7 +237,7 @@ func (p *Plugin) getSheet(_ stdlib.Context, args []value.Value) (value.Value, er
 	if err != nil {
 		return value.Undefined(), err
 	}
-	name := value.ToString(arg(args, 0))
+	name := value.ToString(stdlib.Arg(args, 0))
 	idx, err := b.file.GetSheetIndex(name)
 	if err != nil || idx < 0 {
 		return value.Undefined(), fmt.Errorf("Excelシート『%s』が見つかりません。", name)
@@ -270,8 +263,8 @@ func (p *Plugin) setCell(_ stdlib.Context, args []value.Value) (value.Value, err
 	if err != nil {
 		return value.Undefined(), err
 	}
-	cell := strings.ToUpper(value.ToString(arg(args, 0)))
-	v := arg(args, 1)
+	cell := strings.ToUpper(value.ToString(stdlib.Arg(args, 0)))
+	v := stdlib.Arg(args, 1)
 	if v.Kind() == value.KindString && strings.HasPrefix(value.ToString(v), "=") {
 		err = b.file.SetCellFormula(b.sheet, cell, strings.TrimPrefix(value.ToString(v), "="))
 	} else {
@@ -285,12 +278,12 @@ func (p *Plugin) setRange(_ stdlib.Context, args []value.Value) (value.Value, er
 	if err != nil {
 		return value.Undefined(), err
 	}
-	start := strings.Split(value.ToString(arg(args, 0)), ":")[0]
+	start := strings.Split(value.ToString(stdlib.Arg(args, 0)), ":")[0]
 	col, row, err := excelize.CellNameToCoordinates(start)
 	if err != nil {
 		return value.Undefined(), err
 	}
-	rows, ok := arg(args, 1).Array()
+	rows, ok := stdlib.Arg(args, 1).Array()
 	if !ok {
 		return value.Undefined(), errors.New("エクセル一括設定には二次元配列を指定してください。")
 	}
@@ -314,7 +307,7 @@ func (p *Plugin) getCell(_ stdlib.Context, args []value.Value) (value.Value, err
 	if err != nil {
 		return value.Undefined(), err
 	}
-	return p.readCell(b, strings.ToUpper(value.ToString(arg(args, 0))))
+	return p.readCell(b, strings.ToUpper(value.ToString(stdlib.Arg(args, 0))))
 }
 
 // readCell はセルの値をセル型に基づいてなでしこの値へ変換して返す。
@@ -343,11 +336,11 @@ func (p *Plugin) getRange(_ stdlib.Context, args []value.Value) (value.Value, er
 	if err != nil {
 		return value.Undefined(), err
 	}
-	c1, r1, err := excelize.CellNameToCoordinates(value.ToString(arg(args, 0)))
+	c1, r1, err := excelize.CellNameToCoordinates(value.ToString(stdlib.Arg(args, 0)))
 	if err != nil {
 		return value.Undefined(), err
 	}
-	c2, r2, err := excelize.CellNameToCoordinates(value.ToString(arg(args, 1)))
+	c2, r2, err := excelize.CellNameToCoordinates(value.ToString(stdlib.Arg(args, 1)))
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -387,7 +380,7 @@ func (p *Plugin) deleteSheet(_ stdlib.Context, args []value.Value) (value.Value,
 	if err != nil {
 		return value.Undefined(), err
 	}
-	name := value.ToString(arg(args, 0))
+	name := value.ToString(stdlib.Arg(args, 0))
 	if err := b.file.DeleteSheet(name); err != nil {
 		return value.Undefined(), err
 	}
@@ -406,14 +399,14 @@ func (p *Plugin) setColWidth(_ stdlib.Context, args []value.Value) (value.Value,
 	if err != nil {
 		return value.Undefined(), err
 	}
-	col := value.ToString(arg(args, 0))
-	if n := int(value.ToNumber(arg(args, 0))); arg(args, 0).Kind() == value.KindNumber {
+	col := value.ToString(stdlib.Arg(args, 0))
+	if n := int(value.ToNumber(stdlib.Arg(args, 0))); stdlib.Arg(args, 0).Kind() == value.KindNumber {
 		col, err = excelize.ColumnNumberToName(n)
 		if err != nil {
 			return value.Undefined(), err
 		}
 	}
-	return value.Undefined(), b.file.SetColWidth(b.sheet, col, col, value.ToNumber(arg(args, 1)))
+	return value.Undefined(), b.file.SetColWidth(b.sheet, col, col, value.ToNumber(stdlib.Arg(args, 1)))
 }
 
 func (p *Plugin) setBackground(_ stdlib.Context, args []value.Value) (value.Value, error) {
@@ -429,8 +422,8 @@ func (p *Plugin) setColor(args []value.Value, background bool) (value.Value, err
 	if err != nil {
 		return value.Undefined(), err
 	}
-	rangeName := strings.ToUpper(value.ToString(arg(args, 0)))
-	colorCode, err := normalizeColor(value.ToString(arg(args, 1)))
+	rangeName := strings.ToUpper(value.ToString(stdlib.Arg(args, 0)))
+	colorCode, err := normalizeColor(value.ToString(stdlib.Arg(args, 1)))
 	if err != nil {
 		return value.Undefined(), err
 	}

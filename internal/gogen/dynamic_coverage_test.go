@@ -460,7 +460,8 @@ func TestDynamicFuncArgPositions(t *testing.T) {
 						}
 						return "other"
 					case *ast.CallExpr:
-						if id, ok := ex.Fun.(*ast.Ident); ok && (id.Name == "arg" || id.Name == "argAt") {
+						// Arg は stdlib 内部での修飾なし呼び出し（stdlib.Arg と同じ扱い）
+						if id, ok := ex.Fun.(*ast.Ident); ok && (id.Name == "arg" || id.Name == "argAt" || id.Name == "Arg") {
 							if len(ex.Args) == 2 {
 								if lit, ok := ex.Args[1].(*ast.BasicLit); ok && lit.Value == "0" {
 									return "arg0"
@@ -470,6 +471,16 @@ func TestDynamicFuncArgPositions(t *testing.T) {
 						}
 						if sel, ok := ex.Fun.(*ast.SelectorExpr); ok {
 							switch sel.Sel.Name {
+							case "Arg":
+								// stdlib.Arg(...) は #606 で共通化された arg/argAt と同じ扱い
+								if id, ok := sel.X.(*ast.Ident); ok && id.Name == "stdlib" {
+									if len(ex.Args) == 2 {
+										if lit, ok := ex.Args[1].(*ast.BasicLit); ok && lit.Value == "0" {
+											return "arg0"
+										}
+									}
+									return "other"
+								}
 							case "Get":
 								// 辞書/配列の要素取得は、入れ物の出所を引き継ぐ
 								// (ハテナのパイプライン配列の要素など)

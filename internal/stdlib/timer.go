@@ -12,7 +12,7 @@ import (
 // interval and returns immediately (AGENTS.md §8).
 func timerImpls(m map[string]Impl) {
 	m["秒待"] = func(ctx Context, a []value.Value) (value.Value, error) {
-		return value.Undefined(), ctx.Wait(value.ParseFloat(arg(a, 0)))
+		return value.Undefined(), ctx.Wait(value.ParseFloat(Arg(a, 0)))
 	}
 	m["秒待機"] = m["秒待"]
 
@@ -21,7 +21,7 @@ func timerImpls(m map[string]Impl) {
 	m["秒タイマー開始時"] = m["秒毎"]
 
 	m["タイマー停止"] = func(ctx Context, a []value.Value) (value.Value, error) {
-		return value.Bool(ctx.CancelTimer(value.ToNumber(arg(a, 0)))), nil
+		return value.Bool(ctx.CancelTimer(value.ToNumber(Arg(a, 0)))), nil
 	}
 	m["全タイマー停止"] = func(ctx Context, a []value.Value) (value.Value, error) {
 		ctx.CancelAllTimers()
@@ -36,15 +36,15 @@ func timerImpls(m map[string]Impl) {
 // can stop its own timer with 『対象のタイマー停止』.
 func setTimer(repeat bool) Impl {
 	return func(ctx Context, a []value.Value) (value.Value, error) {
-		fn, ok := arg(a, 0).Func()
-		if !ok && arg(a, 0).Kind() == value.KindString {
-			fn = ctx.FindFunc(value.ToString(arg(a, 0)))
+		fn, ok := Arg(a, 0).Func()
+		if !ok && Arg(a, 0).Kind() == value.KindString {
+			fn = ctx.FindFunc(value.ToString(Arg(a, 0)))
 			ok = fn != nil
 		}
 		if !ok {
 			return value.Undefined(), errors.New("タイマーに指定できるのは関数だけです。")
 		}
-		id, err := ctx.SetTimer(fn, value.ParseFloat(arg(a, 1)), repeat)
+		id, err := ctx.SetTimer(fn, value.ParseFloat(Arg(a, 1)), repeat)
 		if err != nil {
 			return value.Undefined(), err
 		}

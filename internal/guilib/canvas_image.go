@@ -86,11 +86,11 @@ func requestPreparedCanvas(ctx stdlib.Context, name string, request canvasImageR
 }
 
 func (p *Plugin) cmdCanvasImageDraw(ctx stdlib.Context, args []value.Value) (value.Value, error) {
-	request, err := p.prepareCanvasRequest("キャンバス画像描画", arg(args, 0), canvasImageRequest{Action: "image"})
+	request, err := p.prepareCanvasRequest("キャンバス画像描画", stdlib.Arg(args, 0), canvasImageRequest{Action: "image"})
 	if err != nil {
 		return value.Undefined(), err
 	}
-	coords, ok := arg(args, 2).Array()
+	coords, ok := stdlib.Arg(args, 2).Array()
 	if !ok || coords == nil || (coords.Len() != 2 && coords.Len() != 4) {
 		return value.Undefined(), fmt.Errorf("『キャンバス画像描画』には座標[X,Y]または[X,Y,幅,高さ]を指定してください。")
 	}
@@ -101,7 +101,7 @@ func (p *Plugin) cmdCanvasImageDraw(ctx stdlib.Context, args []value.Value) (val
 		}
 		request.Coordinates = append(request.Coordinates, n)
 	}
-	source := arg(args, 1)
+	source := stdlib.Arg(args, 1)
 	if id, ok := source.Number(); ok {
 		if id < 1 || id > (1<<53)-1 || id != math.Trunc(id) || math.IsNaN(id) {
 			return value.Undefined(), fmt.Errorf("『キャンバス画像描画』の画像IDには正の整数を指定してください。")
@@ -160,12 +160,12 @@ func (p *Plugin) drawMemoryImage(ctx stdlib.Context, request canvasImageRequest,
 }
 
 func (p *Plugin) cmdCanvasImageSave(ctx stdlib.Context, args []value.Value) (value.Value, error) {
-	name := value.ToString(arg(args, 1))
+	name := value.ToString(stdlib.Arg(args, 1))
 	ext := strings.ToLower(filepath.Ext(name))
 	if ext != "" && ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".gif" {
 		return value.Undefined(), fmt.Errorf("『キャンバス画像保存』はPNG・JPEG・GIF形式に対応しています。")
 	}
-	answer, err := p.requestCanvas(ctx, "キャンバス画像保存", arg(args, 0), canvasImageRequest{Action: "save"})
+	answer, err := p.requestCanvas(ctx, "キャンバス画像保存", stdlib.Arg(args, 0), canvasImageRequest{Action: "save"})
 	if err != nil {
 		return value.Undefined(), err
 	}

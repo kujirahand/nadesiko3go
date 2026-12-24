@@ -34,14 +34,14 @@ func stringImpls(m map[string]Impl) {
 	}
 	m["連結"] = m["文字列連結"]
 	m["追加"] = func(_ Context, a []value.Value) (value.Value, error) {
-		if arr, ok := arg(a, 0).Array(); ok {
-			arr.Set(arr.Len(), arg(a, 1))
-			return arg(a, 0), nil
+		if arr, ok := Arg(a, 0).Array(); ok {
+			arr.Set(arr.Len(), Arg(a, 1))
+			return Arg(a, 0), nil
 		}
 		return value.String(str(a, 0) + str(a, 1)), nil
 	}
 	m["一行追加"] = func(ctx Context, a []value.Value) (value.Value, error) {
-		if _, ok := arg(a, 0).Array(); ok {
+		if _, ok := Arg(a, 0).Array(); ok {
 			return m["追加"](ctx, a)
 		}
 		return value.String(str(a, 0) + str(a, 1) + "\n"), nil
@@ -53,7 +53,7 @@ func stringImpls(m map[string]Impl) {
 		return value.Number(float64(indexOfRunes(str(a, 0), str(a, 1), 0))), nil
 	}
 	m["文字検索"] = func(_ Context, a []value.Value) (value.Value, error) {
-		from := int(value.ToNumber(arg(a, 1)))
+		from := int(value.ToNumber(Arg(a, 1)))
 		if from <= 0 {
 			from = 1
 		}
@@ -64,8 +64,8 @@ func stringImpls(m map[string]Impl) {
 
 	m["文字抜出"] = func(_ Context, a []value.Value) (value.Value, error) {
 		s := validUTF8(str(a, 0))
-		start := int(value.ToNumber(arg(a, 1)))
-		count := int(value.ToNumber(arg(a, 2)))
+		start := int(value.ToNumber(Arg(a, 1)))
+		count := int(value.ToNumber(Arg(a, 2)))
 		if count <= 0 {
 			return value.String(""), nil
 		}
@@ -81,12 +81,12 @@ func stringImpls(m map[string]Impl) {
 	m["文字抜き出"] = m["文字抜出"] // @文字列SのA文字目からCNT文字を抽出する(Aが0未満の時は後ろからA文字目からCNT文字を抽出)(『文字抜出』の別名) // @もじぬきだし
 	m["MID"] = m["文字抜出"]
 	m["文字左部分"] = func(_ Context, a []value.Value) (value.Value, error) {
-		return value.String(sliceByRune(validUTF8(str(a, 0)), 0, int(value.ToNumber(arg(a, 1))))), nil
+		return value.String(sliceByRune(validUTF8(str(a, 0)), 0, int(value.ToNumber(Arg(a, 1))))), nil
 	}
 	m["LEFT"] = m["文字左部分"]
 	m["文字右部分"] = func(_ Context, a []value.Value) (value.Value, error) {
 		s := validUTF8(str(a, 0))
-		start := runeLen(s) - int(value.ToNumber(arg(a, 1)))
+		start := runeLen(s) - int(value.ToNumber(Arg(a, 1)))
 		if start < 0 {
 			start = 0
 		}
@@ -95,7 +95,7 @@ func stringImpls(m map[string]Impl) {
 	m["RIGHT"] = m["文字右部分"]
 	m["文字挿入"] = func(_ Context, a []value.Value) (value.Value, error) {
 		s := validUTF8(str(a, 0))
-		at := int(value.ToNumber(arg(a, 1)))
+		at := int(value.ToNumber(Arg(a, 1)))
 		if at <= 0 {
 			at = 1
 		}
@@ -105,8 +105,8 @@ func stringImpls(m map[string]Impl) {
 	}
 	m["文字削除"] = func(_ Context, a []value.Value) (value.Value, error) {
 		s := validUTF8(str(a, 0))
-		start := int(value.ToNumber(arg(a, 1))) - 1
-		count := int(value.ToNumber(arg(a, 2)))
+		start := int(value.ToNumber(Arg(a, 1))) - 1
+		count := int(value.ToNumber(Arg(a, 2)))
 		if start < 0 {
 			// 負の開始位置は末尾から数える (Array.prototype.splice と同じ)
 			start = runeLen(s) + start
@@ -202,7 +202,7 @@ func stringImpls(m map[string]Impl) {
 		return value.String(inside), nil
 	}
 	m["出現"] = func(_ Context, a []value.Value) (value.Value, error) {
-		container, wanted := arg(a, 0), arg(a, 1)
+		container, wanted := Arg(a, 0), Arg(a, 1)
 		if arr, ok := container.Array(); ok {
 			for i := 0; i < arr.Len(); i++ {
 				if value.StrictEquals(arr.Get(i), wanted) {
@@ -215,14 +215,14 @@ func stringImpls(m map[string]Impl) {
 	}
 	m["リフレイン"] = func(_ Context, a []value.Value) (value.Value, error) {
 		// 負数はエラー。NaN は normalizeBoundedCount 側で弾かれる (#2481)
-		if raw := value.ToNumber(arg(a, 1)); raw < 0 {
+		if raw := value.ToNumber(Arg(a, 1)); raw < 0 {
 			return value.Undefined(), errors.New("『リフレイン』の回数には0以上の整数を指定してください。")
 		}
-		n, err := normalizeBoundedCount(arg(a, 1), "リフレイン", "回数")
+		n, err := normalizeBoundedCount(Arg(a, 1), "リフレイン", "回数")
 		if err != nil {
 			return value.Undefined(), err
 		}
-		s := value.ToString(arg(a, 0))
+		s := value.ToString(Arg(a, 0))
 		if n > 0 && int64(len(s)) > int64(maxRepeatResult)/int64(n) {
 			return value.Undefined(), errors.New("『リフレイン』の結果が大きすぎます。")
 		}
@@ -315,7 +315,7 @@ func stringImpls(m map[string]Impl) {
 	// --- 文字コード ---
 
 	m["ASC"] = func(_ Context, a []value.Value) (value.Value, error) {
-		if arr, ok := arg(a, 0).Array(); ok {
+		if arr, ok := Arg(a, 0).Array(); ok {
 			items := make([]value.Value, arr.Len())
 			for i := range items {
 				s := value.ToString(arr.Get(i))
@@ -335,14 +335,14 @@ func stringImpls(m map[string]Impl) {
 		return value.Number(float64(r)), nil
 	}
 	m["CHR"] = func(_ Context, a []value.Value) (value.Value, error) {
-		if arr, ok := arg(a, 0).Array(); ok {
+		if arr, ok := Arg(a, 0).Array(); ok {
 			items := make([]value.Value, arr.Len())
 			for i := range items {
 				items[i] = value.String(string(rune(int32(value.ToNumber(arr.Get(i))))))
 			}
 			return value.ArrayValue(value.NewArray(items...)), nil
 		}
-		return value.String(string(rune(int32(value.ToNumber(arg(a, 0)))))), nil
+		return value.String(string(rune(int32(value.ToNumber(Arg(a, 0)))))), nil
 	}
 }
 
@@ -482,11 +482,11 @@ func firstRuneBetween(low, high rune) Impl {
 func padLeft(fill rune, cmd string) Impl {
 	return func(_ Context, a []value.Value) (value.Value, error) {
 		// 無限大や極端に大きな桁数は、埋め始める前に止める (#2480)
-		width, err := normalizeBoundedCount(arg(a, 1), cmd, "桁数")
+		width, err := normalizeBoundedCount(Arg(a, 1), cmd, "桁数")
 		if err != nil {
 			return value.Undefined(), err
 		}
-		s := value.ToString(arg(a, 0))
+		s := value.ToString(Arg(a, 0))
 		n := runeLen(s)
 		if width <= n {
 			return value.String(s), nil
@@ -538,7 +538,7 @@ func shiftRunes(from, to, delta rune) Impl {
 
 func mapRunes(f func(rune) rune) Impl {
 	return func(_ Context, a []value.Value) (value.Value, error) {
-		return value.String(strings.Map(f, value.ToString(arg(a, 0)))), nil
+		return value.String(strings.Map(f, value.ToString(Arg(a, 0)))), nil
 	}
 }
 
@@ -691,4 +691,4 @@ func isSpace(r rune) bool {
 func runeLen(s string) int { return utf8.RuneCountInString(s) }
 
 // str reads an argument as a string.
-func str(args []value.Value, i int) string { return value.ToString(arg(args, i)) }
+func str(args []value.Value, i int) string { return value.ToString(Arg(args, i)) }

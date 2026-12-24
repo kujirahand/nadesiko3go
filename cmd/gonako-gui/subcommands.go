@@ -17,11 +17,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/kujirahand/nadesiko3go/internal/bundle"
@@ -333,22 +334,13 @@ func splitDocKeywords(args []string, valueFlags ...string) (keywords, rest []str
 			rest = append(rest, a)
 		case strings.HasPrefix(a, "-") && a != "-":
 			name := strings.TrimLeft(strings.Split(a, "=")[0], "-")
-			valueExpected = !strings.Contains(a, "=") && containsStr(valueFlags, name)
+			valueExpected = !strings.Contains(a, "=") && slices.Contains(valueFlags, name)
 			rest = append(rest, a)
 		default:
 			keywords = append(keywords, a)
 		}
 	}
 	return keywords, rest
-}
-
-func containsStr(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }
 
 // splitSourceArg は値を持つフラグを飛ばして最初の位置引数を取り出す。
@@ -361,7 +353,7 @@ func splitSourceArg(args []string, valueFlags ...string) (source string, rest []
 			rest = append(rest, a)
 		case strings.HasPrefix(a, "-"):
 			name := strings.TrimLeft(strings.Split(a, "=")[0], "-")
-			valueExpected = !strings.Contains(a, "=") && containsStr(valueFlags, name)
+			valueExpected = !strings.Contains(a, "=") && slices.Contains(valueFlags, name)
 			rest = append(rest, a)
 		case source == "":
 			source = a
@@ -591,7 +583,7 @@ func runDocTestsGUI(args []string, stdout, stderr io.Writer) error {
 	}
 	if failed == 0 {
 		fmt.Fprintf(stdout, "[DocTest] %d件成功・%d件省略・失敗なし。\n", passed, skipped)
-		for _, reason := range sortedKeysGUI(skipReasons) {
+		for _, reason := range slices.Sorted(maps.Keys(skipReasons)) {
 			fmt.Fprintf(stdout, "  %s: %d件\n", reason, skipReasons[reason])
 		}
 		return nil
@@ -638,15 +630,6 @@ func existingTargetsGUI(targets []string) []string {
 		}
 	}
 	return existing
-}
-
-func sortedKeysGUI(counts map[string]int) []string {
-	keys := make([]string, 0, len(counts))
-	for k := range counts {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // --- build (gonako build の GUI版。土台は gonako-gui 自身) ---

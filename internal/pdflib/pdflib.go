@@ -94,13 +94,6 @@ func (p *Plugin) commands() map[string]command {
 	}
 }
 
-func arg(args []value.Value, i int) value.Value {
-	if i < 0 || i >= len(args) {
-		return value.Undefined()
-	}
-	return args[i]
-}
-
 func (p *Plugin) create(_ stdlib.Context, _ []value.Value) (value.Value, error) {
 	pdf := fpdf.New("P", "mm", "A4", "")
 	pdf.SetTitle("", true)
@@ -114,7 +107,7 @@ func (p *Plugin) create(_ stdlib.Context, _ []value.Value) (value.Value, error) 
 }
 
 func (p *Plugin) selectDoc(_ stdlib.Context, args []value.Value) (value.Value, error) {
-	id := int64(value.ToNumber(arg(args, 0)))
+	id := int64(value.ToNumber(stdlib.Arg(args, 0)))
 	if p.docs[id] == nil {
 		return value.Undefined(), errors.New("PDF切替で指定されたPDFは開かれていません。")
 	}
@@ -139,8 +132,8 @@ func (p *Plugin) setFont(_ stdlib.Context, args []value.Value) (value.Value, err
 	if err != nil {
 		return value.Undefined(), err
 	}
-	fontFile := value.ToString(arg(args, 0))
-	size := value.ToNumber(arg(args, 1))
+	fontFile := value.ToString(stdlib.Arg(args, 0))
+	size := value.ToNumber(stdlib.Arg(args, 1))
 	if size <= 0 {
 		size = 12
 	}
@@ -165,11 +158,11 @@ func (p *Plugin) drawText(_ stdlib.Context, args []value.Value) (value.Value, er
 	if err != nil {
 		return value.Undefined(), err
 	}
-	pos, err := numbers(arg(args, 1), 2, "PDF文字描画の位置")
+	pos, err := numbers(stdlib.Arg(args, 1), 2, "PDF文字描画の位置")
 	if err != nil {
 		return value.Undefined(), err
 	}
-	d.pdf.Text(pos[0], pos[1], value.ToString(arg(args, 0)))
+	d.pdf.Text(pos[0], pos[1], value.ToString(stdlib.Arg(args, 0)))
 	return value.Undefined(), d.pdf.Error()
 }
 
@@ -178,13 +171,13 @@ func (p *Plugin) drawMultiline(_ stdlib.Context, args []value.Value) (value.Valu
 	if err != nil {
 		return value.Undefined(), err
 	}
-	rect, err := numbers(arg(args, 1), 4, "PDF複数行文字描画の領域")
+	rect, err := numbers(stdlib.Arg(args, 1), 4, "PDF複数行文字描画の領域")
 	if err != nil {
 		return value.Undefined(), err
 	}
 	d.pdf.SetXY(rect[0], rect[1])
 	lineHeight := d.fontSize * 0.45
-	d.pdf.MultiCell(rect[2], lineHeight, value.ToString(arg(args, 0)), "", "L", false)
+	d.pdf.MultiCell(rect[2], lineHeight, value.ToString(stdlib.Arg(args, 0)), "", "L", false)
 	return value.Undefined(), d.pdf.Error()
 }
 
@@ -193,11 +186,11 @@ func (p *Plugin) drawLine(_ stdlib.Context, args []value.Value) (value.Value, er
 	if err != nil {
 		return value.Undefined(), err
 	}
-	line, err := numbers(arg(args, 0), 4, "PDF線描画の座標")
+	line, err := numbers(stdlib.Arg(args, 0), 4, "PDF線描画の座標")
 	if err != nil {
 		return value.Undefined(), err
 	}
-	r, g, b, err := rgb(value.ToString(arg(args, 1)))
+	r, g, b, err := rgb(value.ToString(stdlib.Arg(args, 1)))
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -211,11 +204,11 @@ func (p *Plugin) drawRect(_ stdlib.Context, args []value.Value) (value.Value, er
 	if err != nil {
 		return value.Undefined(), err
 	}
-	rect, err := numbers(arg(args, 0), 4, "PDF矩形描画の領域")
+	rect, err := numbers(stdlib.Arg(args, 0), 4, "PDF矩形描画の領域")
 	if err != nil {
 		return value.Undefined(), err
 	}
-	r, g, b, err := rgb(value.ToString(arg(args, 1)))
+	r, g, b, err := rgb(value.ToString(stdlib.Arg(args, 1)))
 	if err != nil {
 		return value.Undefined(), err
 	}
@@ -229,11 +222,11 @@ func (p *Plugin) drawImage(_ stdlib.Context, args []value.Value) (value.Value, e
 	if err != nil {
 		return value.Undefined(), err
 	}
-	rect, err := numbers(arg(args, 1), 4, "PDF画像描画の領域")
+	rect, err := numbers(stdlib.Arg(args, 1), 4, "PDF画像描画の領域")
 	if err != nil {
 		return value.Undefined(), err
 	}
-	d.pdf.ImageOptions(value.ToString(arg(args, 0)), rect[0], rect[1], rect[2], rect[3], false,
+	d.pdf.ImageOptions(value.ToString(stdlib.Arg(args, 0)), rect[0], rect[1], rect[2], rect[3], false,
 		fpdf.ImageOptions{ReadDpi: true}, 0, "")
 	return value.Undefined(), d.pdf.Error()
 }
@@ -243,7 +236,7 @@ func (p *Plugin) setTitle(_ stdlib.Context, args []value.Value) (value.Value, er
 	if err != nil {
 		return value.Undefined(), err
 	}
-	d.pdf.SetTitle(value.ToString(arg(args, 0)), true)
+	d.pdf.SetTitle(value.ToString(stdlib.Arg(args, 0)), true)
 	return value.Undefined(), nil
 }
 
@@ -252,7 +245,7 @@ func (p *Plugin) save(_ stdlib.Context, args []value.Value) (value.Value, error)
 	if err != nil {
 		return value.Undefined(), err
 	}
-	filename := value.ToString(arg(args, 0))
+	filename := value.ToString(stdlib.Arg(args, 0))
 	if err := d.pdf.OutputFileAndClose(filename); err != nil {
 		return value.Undefined(), fmt.Errorf("PDF『%s』を保存できません: %w", filename, err)
 	}

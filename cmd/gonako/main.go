@@ -6,11 +6,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/kujirahand/nadesiko3go/internal/bundle"
@@ -343,7 +344,7 @@ func splitSourceFor(args []string, valueFlags ...string) (source string, rest []
 		case strings.HasPrefix(a, "-"):
 			// 『--out NAME』などの形なら次の引数は値
 			name := strings.TrimLeft(strings.Split(a, "=")[0], "-")
-			valueExpected = !strings.Contains(a, "=") && containsString(valueFlags, name)
+			valueExpected = !strings.Contains(a, "=") && slices.Contains(valueFlags, name)
 		case source == "":
 			source = a
 			continue
@@ -351,15 +352,6 @@ func splitSourceFor(args []string, valueFlags ...string) (source string, rest []
 		rest = append(rest, a)
 	}
 	return source, rest
-}
-
-func containsString(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }
 
 // defaultOutputName drops the source extension, keeping the .exe suffix when
@@ -514,7 +506,7 @@ func runDocTests(args []string, stdout, stderr io.Writer) error {
 
 	if failed == 0 {
 		fmt.Fprintf(stdout, "[DocTest] %d件成功・%d件省略・失敗なし。\n", passed, skipped)
-		for _, reason := range sortedCountKeys(skipReasons) {
+		for _, reason := range slices.Sorted(maps.Keys(skipReasons)) {
 			fmt.Fprintf(stdout, "  %s: %d件\n", reason, skipReasons[reason])
 		}
 		return nil
@@ -700,15 +692,6 @@ func existingDocTestTargets(targets []string) []string {
 		}
 	}
 	return existing
-}
-
-func sortedCountKeys(counts map[string]int) []string {
-	keys := make([]string, 0, len(counts))
-	for key := range counts {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // runBundled runs the program packed into this executable, if there is one.

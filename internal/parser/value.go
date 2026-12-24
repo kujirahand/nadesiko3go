@@ -50,7 +50,7 @@ func (p *Parser) yCalcMain() *ast.Node {
 		return p.popStack(nil)
 	}
 	fCalc := t1
-	if containsString(RenbunJosi, t1.Josi) {
+	if slices.Contains(RenbunJosi, t1.Josi) {
 		if p.check("戻る") {
 			p.failAt("式の中で『戻す(戻る)』文は使えません。『(値)を(変数)に代入』などで一度値を受け取ってから『(変数)を戻す』と書いてください。", m)
 		}
@@ -77,7 +77,7 @@ func (p *Parser) canNextFuncTakeNoJosiArg() bool {
 		return false
 	}
 	for _, js := range f.Josi {
-		if containsString(js, "") {
+		if slices.Contains(js, "") {
 			return true
 		}
 	}
@@ -170,7 +170,7 @@ func (p *Parser) yValue() *ast.Node {
 			// `{"時刻":今}` のようにJSONの値として関数を使えない。
 			// なおカンマのトークン種別は記号ではなく lexer.TypeComma ("comma")。
 			split := append(append([]string{}, operatorList...), "eol", ")", "]", "}", string(lexer.TypeComma), "ならば", "回", "間", "反復", "条件分岐")
-			nextIsSplit = containsString(split, string(next.Type))
+			nextIsSplit = slices.Contains(split, string(next.Type))
 		}
 		if nextIsSplit || t.Josi != "" {
 			p.get()
