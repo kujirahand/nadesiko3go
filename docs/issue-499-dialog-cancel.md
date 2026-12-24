@@ -64,7 +64,7 @@ JS のフックは2か所にある。
 
 放置されたダイアログはエラー終了する。上限は変数で、テストが短縮できる。
 
-- `guiDialogTimeout`（`gui_session.go`）… Go 側 VM。既定 30 分
+- `guiDialogTimeout`（`gui_async_run.go`）… Go 側 VM。既定 30 分
 - `bridgeDialogTimeout`（`bridge.go`）… 命令ブリッジ。既定 30 分
 
 タイムアウトと応答・打ち切りが同時でも、登録を外した側が一つに決まる。タイムアウト文面は「ダイアログの応答がありません（…以内に応答がなく、ページの移動などで打ち切られた可能性があります）」。
