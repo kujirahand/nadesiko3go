@@ -88,14 +88,14 @@ func (p *Plugin) Impls() map[string]stdlib.Impl {
 	m["小数点切下"] = decimalRound(math.Floor)
 	m["小数点四捨五入"] = decimalRound(jsRound)
 	m["座標角度計算"] = func(_ stdlib.Context, args []value.Value) (value.Value, error) {
-		a, ok := valueAt(args, 0).Array()
+		a, ok := stdlib.Arg(args, 0).Array()
 		if !ok {
 			return value.Undefined(), nil
 		}
 		return value.Number(math.Atan2(value.ToNumber(a.Get(1)), value.ToNumber(a.Get(0))) / math.Pi * 180), nil
 	}
 	m["乱数"] = func(_ stdlib.Context, args []value.Value) (value.Value, error) {
-		v := valueAt(args, 0)
+		v := stdlib.Arg(args, 0)
 		if n, ok := v.Number(); ok {
 			return value.Number(math.Floor(rand.Float64() * n)), nil
 		}
@@ -118,17 +118,10 @@ func (p *Plugin) Impls() map[string]stdlib.Impl {
 }
 
 func first(args []value.Value) float64 {
-	return value.ToNumber(valueAt(args, 0))
+	return value.ToNumber(stdlib.Arg(args, 0))
 }
 
-func second(args []value.Value) float64 { return value.ToNumber(valueAt(args, 1)) }
-
-func valueAt(args []value.Value, i int) value.Value {
-	if i < 0 || i >= len(args) {
-		return value.Undefined()
-	}
-	return args[i]
-}
+func second(args []value.Value) float64 { return value.ToNumber(stdlib.Arg(args, 1)) }
 
 func binary(fn func(float64, float64) float64) stdlib.Impl {
 	return func(_ stdlib.Context, args []value.Value) (value.Value, error) {
