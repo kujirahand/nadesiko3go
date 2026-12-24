@@ -67,7 +67,7 @@ func newWNako3RunHandler(site fs.FS, program wnako3RunProgram) http.Handler {
 // bindAsyncRunAPI は window.gonako.run（GONAKO実行）が使う非同期実行APIをBindする。
 func bindAsyncRunAPI(w *webview.Protected, session *guiSession, args []string, packed *bundle.Bundle) {
 	_ = w.Bind("startNakoCode", func(code string) uint64 {
-		return session.start(code, "gui.nako3", false, args, packed)
+		return session.start(runRequest{code: code, filename: "gui.nako3", args: args, packed: packed})
 	})
 	_ = w.Bind("pollNakoRun", func(runID uint64) string {
 		b, _ := json.Marshal(session.poll(runID))

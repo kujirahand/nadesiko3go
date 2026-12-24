@@ -15,7 +15,7 @@ func TestCanvasSampleAndBrowserBridge(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := &guiSession{}
-	initial := session.run(string(code), "canvas.nako3", true, nil, nil)
+	initial := session.run(runRequest{code: string(code), filename: "canvas.nako3", windowMode: true})
 	if !initial.OK {
 		t.Fatalf("サンプルの実行: %s", initial.Error)
 	}

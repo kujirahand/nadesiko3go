@@ -93,7 +93,14 @@ func TestUnsavedRunPrefersPackageOverWorkDirFile(t *testing.T) {
 	run := func(sourcePath string) string {
 		t.Helper()
 		session := &guiSession{}
-		res := session.runWithWindowSource(code, "gui.nako3", sourcePath, true, nil, nil, newVirtualWindowController(), work)
+		res := session.run(runRequest{
+			code:       code,
+			filename:   "gui.nako3",
+			sourcePath: sourcePath,
+			windowMode: true,
+			windows:    newVirtualWindowController(),
+			workDir:    work,
+		})
 		if !res.OK {
 			t.Fatalf("実行に失敗: %q", res.Error)
 		}

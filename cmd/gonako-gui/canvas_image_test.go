@@ -41,7 +41,7 @@ func TestCanvasImageSampleAndRequests(t *testing.T) {
 	source := strings.ReplaceAll(string(code), "キャンバス.png", first)
 	source = strings.ReplaceAll(source, "キャンバス縮小.jpg", second)
 	session := &guiSession{}
-	runID := session.start(source, "canvas.nako3", true, nil, nil)
+	runID := session.start(runRequest{code: source, filename: "canvas.nako3", windowMode: true})
 	collector := newAsyncCollector(session, runID)
 	pngData := canvasPNG(t)
 	var requests []json.RawMessage
@@ -120,7 +120,7 @@ func TestCanvasImageSaveFormatsAndErrors(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "画像"+ext)
 			code := `絵=[2,2]のキャンバス作成;絵を「` + path + `」にキャンバス画像保存`
 			session := &guiSession{}
-			id := session.start(code, "save.nako3", true, nil, nil)
+			id := session.start(runRequest{code: code, filename: "save.nako3", windowMode: true})
 			c := newAsyncCollector(session, id)
 			status := waitForDialog(t, c)
 			session.resolveDialog(id, status.Dialog.ID, canvasPNG(t), true)
@@ -158,7 +158,7 @@ func TestCanvasImageSaveFormatsAndErrors(t *testing.T) {
 				t.Fatal(err)
 			}
 			session := &guiSession{}
-			id := session.start(`絵=[2,2]のキャンバス作成;絵を「`+path+`」にキャンバス画像保存`, "save.nako3", true, nil, nil)
+			id := session.start(runRequest{code: `絵=[2,2]のキャンバス作成;絵を「` + path + `」にキャンバス画像保存`, filename: "save.nako3", windowMode: true})
 			c := newAsyncCollector(session, id)
 			status := waitForDialog(t, c)
 			session.resolveDialog(id, status.Dialog.ID, answer.text, answer.accepted)
@@ -178,11 +178,11 @@ func TestCanvasImageSaveFormatsAndErrors(t *testing.T) {
 func TestCanvasImageSaveInEvent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "クリック.png")
 	session := &guiSession{}
-	initial := session.run(`絵=[2,2]のキャンバス作成
+	initial := session.run(runRequest{code: `絵=[2,2]のキャンバス作成
 保存ボタン=「保存」のボタン作成
 保存ボタンをクリックした時には
- 絵を「`+path+`」にキャンバス画像保存
-ここまで`, "canvas.nako3", true, nil, nil)
+ 絵を「` + path + `」にキャンバス画像保存
+ここまで`, filename: "canvas.nako3", windowMode: true})
 	if !initial.OK {
 		t.Fatal(initial.Error)
 	}
@@ -216,7 +216,7 @@ func TestCanvasImageSaveTransparency(t *testing.T) {
 		t.Run(ext, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "透明"+ext)
 			session := &guiSession{}
-			id := session.start(`絵=[8,8]のキャンバス作成;絵を「`+path+`」にキャンバス画像保存`, "transparent.nako3", true, nil, nil)
+			id := session.start(runRequest{code: `絵=[8,8]のキャンバス作成;絵を「` + path + `」にキャンバス画像保存`, filename: "transparent.nako3", windowMode: true})
 			c := newAsyncCollector(session, id)
 			request := waitForDialog(t, c)
 			session.resolveDialog(id, request.Dialog.ID, answer, true)
@@ -275,7 +275,7 @@ func TestCanvasMemoryImageAndTransforms(t *testing.T) {
 ここまで
 画像更新を0.02秒毎`
 	session := &guiSession{}
-	id := session.start(program, "memory-canvas.nako3", true, nil, nil)
+	id := session.start(runRequest{code: program, filename: "memory-canvas.nako3", windowMode: true})
 	c := newAsyncCollector(session, id)
 	var operations []guilib.Operation
 	nextDialog := func() AsyncRunStatus {

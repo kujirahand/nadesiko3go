@@ -71,7 +71,7 @@ func TestEditorHasWNako3RunMode(t *testing.T) {
 func TestPollForgetsFinishedRun(t *testing.T) {
 	session := &guiSession{window: newVirtualWindowController()}
 	for i := 0; i < 3; i++ {
-		id := session.start("「こんにちは」を表示", "gui.nako3", false, nil, nil)
+		id := session.start(runRequest{code: "「こんにちは」を表示", filename: "gui.nako3"})
 		var output string
 		for {
 			status := session.poll(id)

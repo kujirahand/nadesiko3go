@@ -19,7 +19,7 @@ func runGameSample(t *testing.T, path string) (*guiSession, RunResult, int) {
 	}
 	session := &guiSession{}
 	done := make(chan RunResult, 1)
-	go func() { done <- session.run(string(code), "game.nako3", true, nil, nil) }()
+	go func() { done <- session.run(runRequest{code: string(code), filename: "game.nako3", windowMode: true}) }()
 	var initial RunResult
 	select {
 	case initial = <-done:
@@ -66,7 +66,7 @@ func TestGameSampleMemory(t *testing.T) {
 	}
 	session := &guiSession{}
 	// 実機のエディタと同じく、メイン実行は非同期で生かし続ける (タイマーが回るため)
-	mainRunID := session.start(string(code), "memory.nako3", true, nil, nil)
+	mainRunID := session.start(runRequest{code: string(code), filename: "memory.nako3", windowMode: true})
 	collector := newAsyncCollector(session, mainRunID)
 	deadline := time.Now().Add(5 * time.Second)
 	var buttons []int
@@ -276,7 +276,7 @@ func TestGameSampleSnakeTimerTicks(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := &guiSession{}
-	runID := session.start(string(code), "game.nako3", true, nil, nil)
+	runID := session.start(runRequest{code: string(code), filename: "game.nako3", windowMode: true})
 	mainCollector := newAsyncCollector(session, runID)
 	// 最初にルールのダイアログが出るので、閉じてからゲームを開始させる
 	dlg := waitForDialog(t, mainCollector)

@@ -439,8 +439,7 @@ func (s *guiSession) reserveRun(async bool) (uint64, *guiAsyncRun) {
 // pagehide）、あるいは新しい実行が始まったときに呼ぶ。打ち切られた実行は
 // エラーで終了して execMu を解放するので、後続の実行がデッドロックしない。
 //
-// 新しい実行の開始（startWithWindow / startCompiled / runWithWindowInDir /
-// runCompiled）は、予約より前にこの関数を呼ぶ。効果は2段ある。
+// 新しい実行の開始（start / startCompiled / run / runCompiled）は、予約より前にこの関数を呼ぶ。効果は2段ある。
 // 1つ目は、いま応答待ちのダイアログを即時に打ち切る。
 // 2つ目は、dialogEpoch を進めるので、実行中の run がこの後に出そうとする
 // ダイアログも registerDialog が世代不一致で打ち切る（置き換え）。
@@ -467,20 +466,28 @@ func (s *guiSession) cancelPendingDialogs() int {
 	return canceled
 }
 
-func (s *guiSession) run(code, filename string, windowMode bool, args []string, packed *bundle.Bundle) RunResult {
-	return s.runWithWindow(code, filename, windowMode, args, packed, s.window)
+// runRequest はプログラム実行の入力一式。run/start のラッパー連鎖で
+// 引き回されていた引数を1つにまとめたもの（#606 のリファクタリング #11）。
+type runRequest struct {
+	code       string
+	filename   string
+	sourcePath string // 取り込み解決の起点。空なら filename を起点にする（#542）
+	windowMode bool
+	args       []string
+	packed     *bundle.Bundle
+	windows    guilib.WindowController // nil ならセッションの window を使う
+	workDir    string                  // 空なら実行開始時点の CWD で動かす
 }
 
-func (s *guiSession) runWithWindow(code, filename string, windowMode bool, args []string, packed *bundle.Bundle, windows guilib.WindowController) RunResult {
-	// workDirを空にして、実行開始時点のCWDで動かす（従来の挙動）。
-	return s.runWithWindowInDir(code, filename, windowMode, args, packed, windows, "")
-}
-
-// runWithWindowInDir はプログラムを同期的に実行する。
+// run はプログラムを同期的に実行する。
 //
-// workDirが空なら、execMuを取った時点のCWDで動かす。workDirを渡した場合は
+// req.windows が nil なら、セッションの window を使う。
+// req.sourcePath は取り込み解決の起点で、空なら filename を起点にする。
+// 保存前のエディタ内容には parser.UnsavedSourcePath を渡す（#542）。
+//
+// req.workDirが空なら、execMuを取った時点のCWDで動かす。workDirを渡した場合は
 // そのディレクトリへ移動してから実行し、終了後に必ず元のCWDへ戻す。
-// startWithWindowと同じく、CWDの移動と復元はexecMuで直列化した内側で行う。
+// startと同じく、CWDの移動と復元はexecMuで直列化した内側で行う。
 // ロックの外で移動すると、実行中の非同期実行の作業ディレクトリを壊し、
 // 最後には呼び出し元のディレクトリへ「復元」してCWDが残留する。
 //
@@ -488,14 +495,11 @@ func (s *guiSession) runWithWindow(code, filename string, windowMode bool, args 
 // errExecBusyを返す。呼び出し元はUIスレッドであり、実行中の処理を
 // 待ってでも実行する仕様にすると、メインキューとの相互待ちで固まる
 // （runCompiledと揃えた仕様）。
-func (s *guiSession) runWithWindowInDir(code, filename string, windowMode bool, args []string, packed *bundle.Bundle, windows guilib.WindowController, workDir string) RunResult {
-	return s.runWithWindowSource(code, filename, "", windowMode, args, packed, windows, workDir)
-}
-
-// runWithWindowSource は runWithWindowInDir に、取り込み解決の起点 sourcePath を
-// 足したもの。空なら filename を起点にする。保存前のエディタ内容には
-// parser.UnsavedSourcePath を渡す（#542）。
-func (s *guiSession) runWithWindowSource(code, filename, sourcePath string, windowMode bool, args []string, packed *bundle.Bundle, windows guilib.WindowController, workDir string) RunResult {
+func (s *guiSession) run(req runRequest) RunResult {
+	windows := req.windows
+	if windows == nil {
+		windows = s.window
+	}
 	// 前の実行がダイアログ待ちのままなら先に打ち切る。execMu を取る前に
 	// 打ち切らないと、その実行がロックを握ったまま解放できず、ここで
 	// 永久に待たされる（→ ⑫ ダイアログ待機中のデッドロック）。
@@ -513,7 +517,7 @@ func (s *guiSession) runWithWindowSource(code, filename, sourcePath string, wind
 	// 復元はexecMuを解放する前に行う（deferはLIFOなので、この順で
 	// ロック解放より先にCWDが戻る）。
 	id, _ := s.reserveRun(false)
-	restoreDir, err := runcwd.EnterWorkDir(workDir)
+	restoreDir, err := runcwd.EnterWorkDir(req.workDir)
 	if err != nil {
 		return RunResult{OK: false, RunID: id, Error: err.Error()}
 	}
@@ -521,10 +525,10 @@ func (s *guiSession) runWithWindowSource(code, filename, sourcePath string, wind
 	screen := guilib.NewScreen()
 	plugin := guilib.NewWithScreenAndWindow(screen, windows)
 	registry := stdlib.NewRegistry(guiPluginsWith(plugin)...)
-	host := newGUIHost(screen, windowMode, args, packed)
+	host := newGUIHost(screen, req.windowMode, req.args, req.packed)
 
 	result := RunResult{OK: false, RunID: id}
-	prog, err := vm.CompileWithRegistryFile(code, filename, sourcePath, registry)
+	prog, err := vm.CompileWithRegistryFile(req.code, req.filename, req.sourcePath, registry)
 	if err != nil {
 		result.Error = err.Error()
 		return result
@@ -536,7 +540,7 @@ func (s *guiSession) runCompiled(prog *ir.Program, args []string, packed *bundle
 	// 同期実行も、ダイアログ待ちで execMu を握ったままの実行があれば
 	// 先に打ち切る。さもないとここで永久に待たされる。
 	s.cancelPendingDialogs()
-	// runWithWindow と同じ理由で、待ちを区切る。
+	// run と同じ理由で、待ちを区切る。
 	if !s.lockExecWithin(syncRunLockGrace) {
 		id, _ := s.reserveRun(false)
 		return RunResult{OK: false, RunID: id, Error: errExecBusy}
@@ -688,26 +692,22 @@ func (s *guiSession) close() {
 	}
 }
 
-func (s *guiSession) start(code, filename string, windowMode bool, args []string, packed *bundle.Bundle) uint64 {
-	// workDirを空にして、実行開始時点のCWDで動かす（従来の挙動）。
-	return s.startWithWindow(code, filename, windowMode, args, packed, s.window, "")
-}
-
-// startWithWindow はプログラムを非同期で実行する。
+// start はプログラムを非同期で実行する。
 //
-// workDirが空なら、execMuを取った時点のCWDで動かす。workDirを渡した場合は
+// req.windows が nil なら、セッションの window を使う。
+// req.sourcePath は取り込み解決の起点で、空なら filename を起点にする（#542）。
+//
+// req.workDirが空なら、execMuを取った時点のCWDで動かす。workDirを渡した場合は
 // そのディレクトリへ移動してから実行し、終了後に必ず元のCWDへ戻す。
 // CWDはプロセス全体で1つしかないため、os.Getwd/os.ChdirはexecMuで直列化
 // した内側で行う。そうしないと、後から始まった実行が先の実行の作業
 // ディレクトリを拾ったり、復元が追い越したりして、実行後もCWDが
 // 書き換わったまま残る（runCompiledNowが記録するexec.workDirもずれる）。
-func (s *guiSession) startWithWindow(code, filename string, windowMode bool, args []string, packed *bundle.Bundle, windows guilib.WindowController, workDir string) uint64 {
-	return s.startWithWindowSource(code, filename, "", windowMode, args, packed, windows, workDir)
-}
-
-// startWithWindowSource は startWithWindow に、取り込み解決の起点 sourcePath を
-// 足したもの。空なら filename を起点にする（#542）。
-func (s *guiSession) startWithWindowSource(code, filename, sourcePath string, windowMode bool, args []string, packed *bundle.Bundle, windows guilib.WindowController, workDir string) uint64 {
+func (s *guiSession) start(req runRequest) uint64 {
+	windows := req.windows
+	if windows == nil {
+		windows = s.window
+	}
 	// 新しい実行の予約より前に、待機中のダイアログを打ち切る。この時点で
 	// 打ち切らないと、古い実行が execMu を握ったまま応答を待ち続け、
 	// この実行の goroutine がロックを取れずにデッドロックする。
@@ -718,7 +718,7 @@ func (s *guiSession) startWithWindowSource(code, filename, sourcePath string, wi
 		s.execMu.Lock()
 		defer s.execMu.Unlock()
 		// CWDの移動と復元はexecMuを保持したまま行う（解放前に戻す）。
-		restoreDir, err := runcwd.EnterWorkDir(workDir)
+		restoreDir, err := runcwd.EnterWorkDir(req.workDir)
 		if err != nil {
 			state.finish(RunResult{OK: false, RunID: id, Error: err.Error()})
 			return
@@ -728,10 +728,10 @@ func (s *guiSession) startWithWindowSource(code, filename, sourcePath string, wi
 		screen := guilib.NewScreen()
 		plugin := guilib.NewWithScreenAndWindow(screen, windows)
 		registry := stdlib.NewRegistry(guiPluginsWith(plugin)...)
-		host := newGUIHost(screen, windowMode, args, packed)
+		host := newGUIHost(screen, req.windowMode, req.args, req.packed)
 		host.dialog = state.dialogHandler(host)
 		result := RunResult{OK: false, RunID: id}
-		prog, err := vm.CompileWithRegistryFile(code, filename, sourcePath, registry)
+		prog, err := vm.CompileWithRegistryFile(req.code, req.filename, req.sourcePath, registry)
 		if err != nil {
 			result.Error = err.Error()
 			state.finish(result)
@@ -743,7 +743,7 @@ func (s *guiSession) startWithWindowSource(code, filename, sourcePath string, wi
 }
 
 func (s *guiSession) startCompiled(prog *ir.Program, args []string, packed *bundle.Bundle) uint64 {
-	// startWithWindow と同じ理由で、ロックを取る前に待機中のダイアログを打ち切る。
+	// start と同じ理由で、ロックを取る前に待機中のダイアログを打ち切る。
 	s.cancelPendingDialogs()
 	s.stopActiveMachine()
 	id, state := s.reserveRun(true)
