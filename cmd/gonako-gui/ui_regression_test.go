@@ -293,13 +293,36 @@ func TestFileTabActionsAreCompactIconBarBelowTabs(t *testing.T) {
 		}
 	}
 
-	mainSrc, err := os.ReadFile("main.go")
+	bridgeSrc := readBridgeSources(t)
+	if !strings.Contains(bridgeSrc, `w.Bind("openTerminal"`) {
+		t.Fatal("特権ブリッジに openTerminal のBindがありません")
+	}
+}
+
+// readBridgeSources は特権ブリッジ（main.go の bindPrivilegedBridge 以降と、
+// そこから呼ぶ bridge_*.go）のソースを連結して返す。
+func readBridgeSources(t *testing.T) string {
+	t.Helper()
+	src, err := os.ReadFile("main.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(mainSrc), `w.Bind("openTerminal"`) {
-		t.Fatal("main.go に openTerminal のBindがありません")
+	mainSrc := string(src)
+	start := strings.Index(mainSrc, "func bindPrivilegedBridge(")
+	if start < 0 {
+		t.Fatal("main.go に func bindPrivilegedBridge() がありません")
 	}
+	var b strings.Builder
+	b.WriteString(mainSrc[start:])
+	for _, file := range []string{"bridge_run.go", "bridge_editor.go", "bridge_event.go", "bridge_file.go", "bridge_build.go"} {
+		part, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.WriteString("\n")
+		b.Write(part)
+	}
+	return b.String()
 }
 
 func TestNewButtonOffersFileOrProjectChoice(t *testing.T) {
@@ -699,8 +722,8 @@ func TestGonakoCommandListHasDocURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(mainSrc), `w.Bind("openExternalURL"`) {
-		t.Fatal("main.go に openExternalURL のBindがありません")
+	if !strings.Contains(readBridgeSources(t), `w.Bind("openExternalURL"`) {
+		t.Fatal("特権ブリッジに openExternalURL のBindがありません")
 	}
 	for _, required := range []string{"return runExternalLauncher(cmd)", "return cmd.Run()"} {
 		if !strings.Contains(string(mainSrc), required) {
@@ -821,8 +844,8 @@ func TestPrivilegedBridgeBoundOnlyForInternalUI(t *testing.T) {
 		t.Fatal("bindPrivilegedBridge の呼び出しが1箇所ではありません")
 	}
 
-	// ファイル操作・コード実行の特権Bindが専用関数の中にあること
-	bridge := mainSrc[mainEnd:]
+	// ファイル操作・コード実行の特権Bindが専用関数（とそこから呼ぶ bridge_*.go）の中にあること
+	bridge := readBridgeSources(t)
 	for _, name := range []string{
 		`w.Bind("runNakoCode"`, `w.Bind("runNakoFile"`, `w.Bind("readFile"`,
 		`w.Bind("saveFile"`, `w.Bind("listFiles"`, `w.Bind("createNewFile"`,

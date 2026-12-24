@@ -343,7 +343,7 @@ func TestGameSampleMazeReachesGoal(t *testing.T) {
 // ゲームサンプルは mode=newwindow で単独ウィンドウ (window_run.go) が
 // bundled/app.js を表示する。そのJSは pumpNakoTimers を呼ぶ。
 func TestTimerPumpIsBoundOnEveryRunSurface(t *testing.T) {
-	for _, file := range []string{"main.go", "bundled.go", "window_run.go"} {
+	for _, file := range []string{"bridge_event.go", "bundled.go", "window_run.go"} {
 		src, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
