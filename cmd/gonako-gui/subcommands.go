@@ -641,7 +641,7 @@ func buildBundleGUI(args []string, stdout, stderr io.Writer) error {
 
 // --- gengo (gonako gengo と同じ。internal/gogen を使う) ---
 
-var defaultGoGenPluginsGUI = []string{"nodelib", "csvlib", "mathlib", "tomllib", "inilib", "sqlitelib", "officelib", "pdflib", "imagelib"}
+var defaultGoGenPluginsGUI = gogen.DefaultPlugins()
 
 func genGoGUI(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("gengo", flag.ContinueOnError)
