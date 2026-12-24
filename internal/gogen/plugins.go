@@ -16,20 +16,23 @@ import (
 	"github.com/kujirahand/nadesiko3go/internal/tomllib"
 )
 
-// pluginRT names the pkg/runtime constructor that stands in for one plugin,
-// so that Generate can build a registry in generated code identical to the
-// one BuildRegistry gives the caller for compiling — the two must never
-// disagree, because a stdlib command's ID depends on the full, sorted set of
-// commands the registry was built with (AGENTS.md §12: a mismatch here calls
-// the wrong command silently instead of failing loudly).
-var pluginConstructors = map[string]struct {
+// pluginSpec は pluginConstructors の1項目。
+type pluginSpec struct {
 	plugin func() stdlib.Plugin
 	rtCall string
 	// importPath / importAlias は、生成コードが pkg/runtime のほかに
 	// import するパッケージ。通常のプラグインは空文字。
 	importPath  string
 	importAlias string
-}{
+}
+
+// pluginRT names the pkg/runtime constructor that stands in for one plugin,
+// so that Generate can build a registry in generated code identical to the
+// one BuildRegistry gives the caller for compiling — the two must never
+// disagree, because a stdlib command's ID depends on the full, sorted set of
+// commands the registry was built with (AGENTS.md §12: a mismatch here calls
+// the wrong command silently instead of failing loudly).
+var pluginConstructors = map[string]pluginSpec{
 	"nodelib":   {func() stdlib.Plugin { return nodelib.New() }, "rt.NodeLib()", "", ""},
 	"csvlib":    {func() stdlib.Plugin { return csvlib.New() }, "rt.CSVLib()", "", ""},
 	"mathlib":   {func() stdlib.Plugin { return mathlib.New() }, "rt.MathLib()", "", ""},
@@ -61,12 +64,7 @@ func RegisterExternalPlugin(name string, p ExternalPlugin) error {
 	if _, ok := pluginConstructors[name]; ok {
 		return fmt.Errorf("プラグイン %q は既に登録されています", name)
 	}
-	pluginConstructors[name] = struct {
-		plugin      func() stdlib.Plugin
-		rtCall      string
-		importPath  string
-		importAlias string
-	}{p.Plugin, p.Call, p.ImportPath, p.ImportAlias}
+	pluginConstructors[name] = pluginSpec{p.Plugin, p.Call, p.ImportPath, p.ImportAlias}
 	return nil
 }
 

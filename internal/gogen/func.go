@@ -103,7 +103,7 @@ func (g *generator) genNumericFunc(out *bytes.Buffer, i int, fn *ir.Func) {
 		fmt.Fprintf(out, "\tvar l%d float64\n\t_ = l%d\n", slot, slot)
 	}
 	out.WriteString("\tgoto L0\n")
-	g.emitBodyMode(out, i, fn, retNumeric, specialsPointer(), "\treturn 0\n", true)
+	g.emitBodyMode(out, i, fn, retNumeric, "\treturn 0\n", true)
 	out.WriteString("}\n\n")
 }
 
@@ -122,13 +122,13 @@ func tryTargets(code []ir.Inst) []int {
 }
 
 // jumpTargets is every code position something actually jumps to: Go requires
-// a label be the target of at least one goto, so emitBody only puts a label
+// a label be the target of at least one goto, so emitBodyMode only puts a label
 // on a position in this set — everywhere else, straight-line fallthrough
 // reaches the next instruction with no label at all. 0 is always included:
 // it is where the dispatch switch (in a function using エラー監視) sends a
 // fresh call, and where genSimple's initial goto lands.
 //
-// emitBody skips unreachable instructions, so a jump sitting in dead code
+// emitBodyMode skips unreachable instructions, so a jump sitting in dead code
 // never becomes a goto. It must not mark a target either: the label would
 // stand with no goto using it, and Go rejects an unused label (#193).
 func jumpTargets(code []ir.Inst, depths []int) map[int]bool {
@@ -258,7 +258,7 @@ func (g *generator) genSimple(out *bytes.Buffer, i int, fn *ir.Func) {
 	out.WriteString(g.localsPrelude(i, fn))
 	out.WriteString(g.globalsPrelude(i))
 	out.WriteString("\tgoto L0\n")
-	g.emitBody(out, i, fn, retSimple, specialsPointer(), "\treturn rt.Undefined()\n")
+	g.emitBodyMode(out, i, fn, retSimple, "\treturn rt.Undefined()\n", false)
 	out.WriteString("}\n\n")
 }
 
@@ -307,7 +307,7 @@ func (g *generator) genWithHandlers(out *bytes.Buffer, i int, fn *ir.Func, tries
 		out.WriteString("\treturn rt.Undefined(), false, 0\n}\n\n")
 		return
 	}
-	g.emitBody(out, i, fn, retHandled, specialsPointer(), "\treturn rt.Undefined(), false, 0\n")
+	g.emitBodyMode(out, i, fn, retHandled, "\treturn rt.Undefined(), false, 0\n", false)
 	out.WriteString("}\n\n")
 }
 
@@ -414,17 +414,14 @@ const (
 	retNumeric
 )
 
-// specialsAccess writes accesses to the VM frame's system-value array. Both
-// generated instructions and stdlib Context calls use this same storage.
-type specialsAccess struct{}
-
-func specialsPointer() specialsAccess { return specialsAccess{} }
-
-func (s specialsAccess) get(id int) string {
+// specialsGet / specialsSet write accesses to the VM frame's system-value
+// array. Both generated instructions and stdlib Context calls use this same
+// storage.
+func specialsGet(id int) string {
 	return fmt.Sprintf("(*specialsPtr)[%d]", id)
 }
 
-func (s specialsAccess) set(id int, val string) string {
+func specialsSet(id int, val string) string {
 	return fmt.Sprintf("(*specialsPtr)[%d] = %s", id, val)
 }
 
@@ -443,7 +440,6 @@ type fnEmit struct {
 	// gpromoted are the globals this function keeps in Go variables.
 	gpromoted map[int]bool
 	ret       retKind
-	specials  specialsAccess
 	// numeric は numN (数値変異体) を書いているとき true。『それ』への
 	// 代入を捨てる (→ computeNumericFuncs)。
 	numeric bool
@@ -485,39 +481,36 @@ func (e *fnEmit) depth(pc int) int {
 
 // convert writes the assignments that make the live state match what the
 // instruction at "to" expects. The analysis merges with AND, so a slot can
-// only need boxing (raw → boxed), never the other way round.
-func (e *fnEmit) convert(out []bool, to int) {
+// only need boxing (raw → boxed), never the other way round. indent is the
+// leading indentation of each assignment: "\t" normally, "\t\t" for the
+// inside of an if.
+func (e *fnEmit) convert(out []bool, to int, indent string) {
 	want := e.in(to)
 	for i := 0; i < len(out) && i < len(want); i++ {
 		if out[i] && !want[i] {
-			fmt.Fprintf(e.out, "\ts%d = rt.Number(f%d)\n", i, i)
+			fmt.Fprintf(e.out, "%ss%d = rt.Number(f%d)\n", indent, i, i)
 		}
 	}
 }
 
-// emitBody writes fn.Code as straight-line Go statements, labelling only the
-// positions something actually jumps to (jumpTargets) — Go requires every
+// emitBodyMode writes fn.Code as straight-line Go statements, labelling only
+// the positions something actually jumps to (jumpTargets) — Go requires every
 // label be goto's destination at least once, so a position nothing jumps to
 // stays unlabelled and is simply reached by falling out of the instruction
 // before it. tail is the function's final return, written last, labelled
 // with Lend only if some jump patches past the last instruction to reach it.
+// numeric tells whether this is the numN variant (→ genNumericFunc).
 //
 // Unreachable instructions are skipped: they have no stack depth, so there is
 // no slot to name, and nothing can jump to them (a jump would make them
 // reachable).
-func (g *generator) emitBody(out *bytes.Buffer, fi int, fn *ir.Func, ret retKind, specials specialsAccess, tail string) {
-	g.emitBodyMode(out, fi, fn, ret, specials, tail, false)
-}
-
-// emitBodyMode is emitBody with numeric telling whether this is the numN
-// variant (→ genNumericFunc).
-func (g *generator) emitBodyMode(out *bytes.Buffer, fi int, fn *ir.Func, ret retKind, specials specialsAccess, tail string, numeric bool) {
+func (g *generator) emitBodyMode(out *bytes.Buffer, fi int, fn *ir.Func, ret retKind, tail string, numeric bool) {
 	e := &fnEmit{
 		g: g, out: out, fi: fi, fn: fn, codeLen: len(fn.Code),
 		depths: g.types.depths[fi], stacks: g.types.stacks[fi],
 		promoted:  g.types.promotedLocals(fi),
 		gpromoted: g.types.promotedGlobalsFor(fi),
-		ret:       ret, specials: specials, numeric: numeric,
+		ret:       ret, numeric: numeric,
 	}
 	targets := jumpTargets(fn.Code, e.depths)
 	for pc, inst := range fn.Code {
@@ -654,7 +647,7 @@ func (e *fnEmit) emitInst(inst ir.Inst, pc int) {
 		live = after(1)
 
 	case ir.OpLoadSpecial:
-		expr := e.specials.get(int(inst.A))
+		expr := specialsGet(int(inst.A))
 		if !ir.Special(inst.A).IsFrameSpecial() {
 			expr = fmt.Sprintf("m.SpecialValue(rt.Special(%d))", inst.A)
 		}
@@ -668,7 +661,7 @@ func (e *fnEmit) emitInst(inst ir.Inst, pc int) {
 		}
 		val := e.slotValue(st, top(0))
 		if ir.Special(inst.A).IsFrameSpecial() {
-			fmt.Fprintf(out, "\t%s\n", e.specials.set(int(inst.A), val))
+			fmt.Fprintf(out, "\t%s\n", specialsSet(int(inst.A), val))
 		} else {
 			fmt.Fprintf(out, "\tm.SetSpecialValue(rt.Special(%d), %s)\n", inst.A, val)
 		}
@@ -682,7 +675,7 @@ func (e *fnEmit) emitInst(inst ir.Inst, pc int) {
 			break
 		}
 		srcExpr := e.g.operandExpr(e.fi, ir.SrcLocal, int(inst.A))
-		fmt.Fprintf(out, "\t%s\n", e.specials.set(int(ir.SpecialSore), srcExpr))
+		fmt.Fprintf(out, "\t%s\n", specialsSet(int(ir.SpecialSore), srcExpr))
 		dst := int(inst.B)
 		promotedDst := inst.Op == ir.OpStoreSoreAndLocal && e.promoted[dst]
 		if inst.Op == ir.OpStoreSoreAndGlobal && e.gpromoted[dst] {
@@ -817,7 +810,7 @@ func (e *fnEmit) emitInst(inst ir.Inst, pc int) {
 
 	case ir.OpMakeArray:
 		live = setValue(after(int(inst.B)), d-int(inst.B),
-			fmt.Sprintf("m.MakeArray(%s)", e.argSlice(st, d, int(inst.B))))
+			fmt.Sprintf("m.MakeArray(%s)", e.argSliceRange(st, d-int(inst.B), int(inst.B))))
 
 	case ir.OpEnsureArray:
 		live = setValue(after(1), top(0),
@@ -826,7 +819,7 @@ func (e *fnEmit) emitInst(inst ir.Inst, pc int) {
 	case ir.OpMakeDict:
 		n := int(inst.B) * 2
 		live = setValue(after(n), d-n,
-			fmt.Sprintf("m.MakeDict(%s)", e.argSlice(st, d, n)))
+			fmt.Sprintf("m.MakeDict(%s)", e.argSliceRange(st, d-n, n)))
 
 	case ir.OpIndexGet:
 		base := d - int(inst.B) - 1
@@ -838,7 +831,7 @@ func (e *fnEmit) emitInst(inst ir.Inst, pc int) {
 		}
 		live = setValue(after(int(inst.B)+1), base,
 			fmt.Sprintf("m.IndexGet(%s, %s, %d)",
-				e.slotValue(st, base), e.argSlice(st, d, int(inst.B)), int(inst.Pos)))
+				e.slotValue(st, base), e.argSliceRange(st, d-int(inst.B), int(inst.B)), int(inst.Pos)))
 
 	case ir.OpIndexGetAt:
 		arrSrc, idxSrc := ir.DecodeIndexGetAt(inst.A)
@@ -878,7 +871,7 @@ func (e *fnEmit) emitInst(inst ir.Inst, pc int) {
 
 	case ir.OpCallStd:
 		live = setValue(after(int(inst.B)), d-int(inst.B),
-			fmt.Sprintf("m.CallStd(%d, %s, %d)", inst.A, e.argSlice(st, d, int(inst.B)), int(inst.Pos)))
+			fmt.Sprintf("m.CallStd(%d, %s, %d)", inst.A, e.argSliceRange(st, d-int(inst.B), int(inst.B)), int(inst.Pos)))
 
 	case ir.OpCallUser:
 		if expr, ok := e.numericCall(st, d, inst); ok {
@@ -900,7 +893,7 @@ func (e *fnEmit) emitInst(inst ir.Inst, pc int) {
 			fmt.Sprintf("m.CallDynamic(%s, %s, %d)", callee, args, int(inst.Pos)))
 
 	case ir.OpJump:
-		e.convert(after(0), int(inst.A))
+		e.convert(after(0), int(inst.A), "\t")
 		fmt.Fprintf(out, "\tgoto %s\n", label(int(inst.A), e.codeLen))
 		return
 
@@ -914,7 +907,7 @@ func (e *fnEmit) emitInst(inst ir.Inst, pc int) {
 			cond = "!(" + cond + ")"
 		}
 		fmt.Fprintf(out, "\tif %s {\n", cond)
-		e.convertIndent(after(1), int(inst.A))
+		e.convert(after(1), int(inst.A), "\t\t")
 		fmt.Fprintf(out, "\t\tgoto %s\n\t}\n", label(int(inst.A), e.codeLen))
 		live = after(1)
 
@@ -941,7 +934,7 @@ func (e *fnEmit) emitInst(inst ir.Inst, pc int) {
 			cond = "!(" + cond + ")"
 		}
 		fmt.Fprintf(out, "\tif %s {\n", cond)
-		e.convertIndent(after(0), int(inst.A))
+		e.convert(after(0), int(inst.A), "\t\t")
 		fmt.Fprintf(out, "\t\tgoto %s\n\t}\n", label(int(inst.A), e.codeLen))
 		live = append([]bool(nil), st...)
 
@@ -985,7 +978,7 @@ func (e *fnEmit) emitInst(inst ir.Inst, pc int) {
 		live = append([]bool(nil), st...)
 	}
 
-	e.convert(live, pc+1)
+	e.convert(live, pc+1, "\t")
 }
 
 // emitLoad reads a cell into stack slot i, keeping it unboxed when both the
@@ -1071,12 +1064,6 @@ func boolExpr(op ir.BinaryOp, a, b string) (string, bool) {
 	return "", false
 }
 
-// argSlice builds the []rt.Value a call or collection literal takes, from the
-// n slots below depth d.
-func (e *fnEmit) argSlice(st []bool, d, n int) string {
-	return e.argSliceRange(st, d-n, n)
-}
-
 // argBuf fills the shared call buffer (→ callArgsPrelude) from n stack slots
 // starting at base and returns the slice expression naming it. The writes are
 // emitted here, immediately before the call, so every argument has already
@@ -1115,7 +1102,8 @@ func (e *fnEmit) numericCall(st []bool, d int, inst ir.Inst) (expr string, ok bo
 	return fmt.Sprintf("num%d(m, %s)", callee, strings.Join(args, ", ")), true
 }
 
-// argSliceRange builds a []rt.Value from n slots starting at base.
+// argSliceRange builds a []rt.Value from n slots starting at base. A call or
+// collection literal takes the n slots below depth d, i.e. base = d-n.
 func (e *fnEmit) argSliceRange(st []bool, base, n int) string {
 	if n <= 0 {
 		return "nil"
@@ -1125,14 +1113,4 @@ func (e *fnEmit) argSliceRange(st []bool, base, n int) string {
 		parts[i] = e.slotValue(st, base+i)
 	}
 	return "[]rt.Value{" + strings.Join(parts, ", ") + "}"
-}
-
-// convertIndent is convert() one tab deeper, for the inside of an if.
-func (e *fnEmit) convertIndent(out []bool, to int) {
-	want := e.in(to)
-	for i := 0; i < len(out) && i < len(want); i++ {
-		if out[i] && !want[i] {
-			fmt.Fprintf(e.out, "\t\ts%d = rt.Number(f%d)\n", i, i)
-		}
-	}
 }
