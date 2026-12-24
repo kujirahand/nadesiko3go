@@ -58,62 +58,46 @@ func (p *Plugin) Close() error {
 	return errors.Join(errs...)
 }
 
-type command struct {
-	josi       [][]string
-	async      bool
-	returnNone bool
-	fn         stdlib.Impl
-}
-
 func (p *Plugin) FuncList() lexer.FuncList {
 	list := lexer.FuncList{
 		"SQLITE3今挿入ID": {Name: "SQLITE3今挿入ID", Type: "const", Value: "?"}, // @SQLiteで最後に挿入した行IDを保持する変数です // @SQLITE3いまそうにゅうID
 	}
-	for name, cmd := range p.commands() {
-		list[name] = &lexer.FuncItem{
-			Name: name, Type: "func", Josi: cmd.josi, Pure: false,
-			AsyncFn: cmd.async, ReturnNone: cmd.returnNone,
-		}
-	}
+	stdlib.AddCommands(list, p.commands(), false)
 	return list
 }
 
 func (p *Plugin) Impls() map[string]stdlib.Impl {
-	out := map[string]stdlib.Impl{}
-	for name, cmd := range p.commands() {
-		out[name] = cmd.fn
-	}
-	return out
+	return stdlib.CommandImpls(p.commands())
 }
 
-func (p *Plugin) commands() map[string]command {
-	return map[string]command{
+func (p *Plugin) commands() map[string]stdlib.Command {
+	return map[string]stdlib.Command{
 		"SQLITE3開": { // @指定したファイルパスのSQLite3データベースを開いてハンドルを返す // @SQLITE3ひらく
-			josi: [][]string{{"を", "の"}}, fn: p.open,
+			Josi: [][]string{{"を", "の"}}, Fn: p.open,
 		},
 		"SQLITE3閉": { // @現在のデータベースを閉じる // @SQLITE3とじる
-			returnNone: true, fn: p.close,
+			ReturnNone: true, Fn: p.close,
 		},
 		"SQLITE3切替": { // @操作対象のデータベースをハンドルで切り替える // @SQLITE3きりかえ
-			josi: [][]string{{"に", "へ"}}, returnNone: true, fn: p.switchDB,
+			Josi: [][]string{{"に", "へ"}}, ReturnNone: true, Fn: p.switchDB,
 		},
 		"SQLITE3実行": { // @SQL文Aをパラメータ配列Bとともに実行する(INSERT/UPDATE/DELETEなど) // @SQLITE3じっこう
-			josi: [][]string{{"を"}, {"で"}}, async: true, returnNone: true, fn: p.exec,
+			Josi: [][]string{{"を"}, {"で"}}, Async: true, ReturnNone: true, Fn: p.exec,
 		},
 		"SQLITE3取得": { // @SQL文Aをパラメータ配列Bとともに実行し先頭の1件を辞書で返す // @SQLITE3しゅとく
-			josi: [][]string{{"を"}, {"で"}}, async: true, fn: p.get,
+			Josi: [][]string{{"を"}, {"で"}}, Async: true, Fn: p.get,
 		},
 		"SQLITE3全取得": { // @SQL文Aをパラメータ配列Bとともに実行し全件を辞書の配列で返す // @SQLITE3ぜんしゅとく
-			josi: [][]string{{"を"}, {"で"}}, async: true, fn: p.all,
+			Josi: [][]string{{"を"}, {"で"}}, Async: true, Fn: p.all,
 		},
 		"SQLITE3実行時": { // @SQL文Bをパラメータ配列Cとともに実行し完了後に関数Aを呼び出す // @SQLITE3じっこうじ
-			josi: [][]string{{"に"}, {"を"}, {"で"}}, returnNone: true, fn: p.execCallback,
+			Josi: [][]string{{"に"}, {"を"}, {"で"}}, ReturnNone: true, Fn: p.execCallback,
 		},
 		"SQLITE3実行後": { // @SQL文Bをパラメータ配列Cとともに実行し完了後に関数Aを呼び出す(『SQLITE3実行時』の別名) // @SQLITE3じっこうご
-			josi: [][]string{{"に"}, {"を"}, {"で"}}, returnNone: true, fn: p.execCallback,
+			Josi: [][]string{{"に"}, {"を"}, {"で"}}, ReturnNone: true, Fn: p.execCallback,
 		},
 		"SQLITE3取得時": { // @SQL文Bをパラメータ配列Cとともに実行し全件を辞書の配列で関数Aに渡す // @SQLITE3しゅとくじ
-			josi: [][]string{{"に"}, {"を"}, {"で"}}, returnNone: true, fn: p.allCallback,
+			Josi: [][]string{{"に"}, {"を"}, {"で"}}, ReturnNone: true, Fn: p.allCallback,
 		},
 	}
 }

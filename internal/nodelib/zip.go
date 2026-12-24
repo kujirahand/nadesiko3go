@@ -16,17 +16,17 @@ import (
 	"github.com/kujirahand/nadesiko3go/internal/value"
 )
 
-func zipCommands(m map[string]command) {
-	m["ZIP一覧取得"] = command{ // @ZIPファイルAのエントリ一覧を辞書(名前・サイズ・圧縮後サイズ・更新日時・フォルダ)の配列で返す // @ZIPいちらんしゅとく
-		josi: [][]string{{"の", "を"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+func zipCommands(m map[string]stdlib.Command) {
+	m["ZIP一覧取得"] = stdlib.Command{ // @ZIPファイルAのエントリ一覧を辞書(名前・サイズ・圧縮後サイズ・更新日時・フォルダ)の配列で返す // @ZIPいちらんしゅとく
+		Josi: [][]string{{"の", "を"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			return zipList(str(a, 0))
 		},
 	}
 
-	m["ZIPエントリ読"] = command{ // @ZIPファイルAからエントリ名Bの内容をバイト配列で読む // @ZIPえんとりよ
-		josi: [][]string{{"の", "から"}, {"を"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["ZIPエントリ読"] = stdlib.Command{ // @ZIPファイルAからエントリ名Bの内容をバイト配列で読む // @ZIPえんとりよ
+		Josi: [][]string{{"の", "から"}, {"を"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			data, err := zipReadEntry(str(a, 0), str(a, 1))
 			if err != nil {
 				return value.Undefined(), err
@@ -35,10 +35,10 @@ func zipCommands(m map[string]command) {
 		},
 	}
 
-	m["ZIP追加"] = command{ // @ZIPファイルAへエントリ名BでデータC(文字列またはバイト配列)を追加する(ZIPが無ければ新規作成。同じZIPへの同時追加は不可) // @ZIPついか
-		josi:       [][]string{{"へ", "に"}, {"で"}, {"を"}},
-		returnNone: true,
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["ZIP追加"] = stdlib.Command{ // @ZIPファイルAへエントリ名BでデータC(文字列またはバイト配列)を追加する(ZIPが無ければ新規作成。同じZIPへの同時追加は不可) // @ZIPついか
+		Josi:       [][]string{{"へ", "に"}, {"で"}, {"を"}},
+		ReturnNone: true,
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			data, err := anyBytes(stdlib.Arg(a, 2))
 			if err != nil {
 				return value.Undefined(), err
@@ -50,9 +50,9 @@ func zipCommands(m map[string]command) {
 		},
 	}
 
-	m["圧縮"] = command{ // @ファイルまたはフォルダAをZIP形式でBへ圧縮する(Go標準のarchive/zipで処理するため外部ツールは不要) // @あっしゅく
-		josi: [][]string{{"を", "から"}, {"へ", "に", "で"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["圧縮"] = stdlib.Command{ // @ファイルまたはフォルダAをZIP形式でBへ圧縮する(Go標準のarchive/zipで処理するため外部ツールは不要) // @あっしゅく
+		Josi: [][]string{{"を", "から"}, {"へ", "に", "で"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			if err := createZipFromValue(stdlib.Arg(a, 0), str(a, 1)); err != nil {
 				return value.Bool(false), err
 			}
@@ -60,9 +60,9 @@ func zipCommands(m map[string]command) {
 		},
 	}
 
-	m["解凍"] = command{ // @ZIPファイルAをフォルダBへ解凍する(Go標準のarchive/zipで処理するため外部ツールは不要) // @かいとう
-		josi: [][]string{{"を", "から"}, {"へ", "に", "で"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["解凍"] = stdlib.Command{ // @ZIPファイルAをフォルダBへ解凍する(Go標準のarchive/zipで処理するため外部ツールは不要) // @かいとう
+		Josi: [][]string{{"を", "から"}, {"へ", "に", "で"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			src := str(a, 0)
 			dst := str(a, 1)
 			if dst == "" {
@@ -75,18 +75,18 @@ func zipCommands(m map[string]command) {
 		},
 	}
 
-	m["圧縮解凍ツールパス変更"] = command{
-		josi:       [][]string{{"に", "へ"}},
-		returnNone: true,
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["圧縮解凍ツールパス変更"] = stdlib.Command{
+		Josi:       [][]string{{"に", "へ"}},
+		ReturnNone: true,
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			ctx.SetSysVar("圧縮解凍ツールパス", stdlib.Arg(a, 0))
 			return value.Undefined(), nil
 		},
 	}
 
-	m["圧縮時"] = command{
-		josi: [][]string{{"で", "の"}, {"を", "から"}, {"に", "へ"}},
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["圧縮時"] = stdlib.Command{
+		Josi: [][]string{{"で", "の"}, {"を", "から"}, {"に", "へ"}},
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			if err := createZipFromValue(stdlib.Arg(a, 1), str(a, 2)); err != nil {
 				return value.Bool(false), err
 			}
@@ -98,9 +98,9 @@ func zipCommands(m map[string]command) {
 		},
 	}
 
-	m["解凍時"] = command{
-		josi: [][]string{{"で", "の"}, {"を", "から"}, {"に", "へ"}},
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["解凍時"] = stdlib.Command{
+		Josi: [][]string{{"で", "の"}, {"を", "から"}, {"に", "へ"}},
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			src := str(a, 1)
 			dst := str(a, 2)
 			if dst == "" {

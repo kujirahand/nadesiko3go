@@ -70,10 +70,10 @@ func handleArg(cmd string, a []value.Value) (int64, error) {
 }
 
 // windowCommands はウィンドウ操作の命令群。実体はOS別の window_*.go にある。
-func windowCommands(m map[string]command) {
-	m["窓ハンドル検索"] = command{ // @タイトルSのウィンドウを検索してハンドルを返す(見つからなければ0) // @まどはんどるけんさく
-		josi: [][]string{{"の", "を"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+func windowCommands(m map[string]stdlib.Command) {
+	m["窓ハンドル検索"] = stdlib.Command{ // @タイトルSのウィンドウを検索してハンドルを返す(見つからなければ0) // @まどはんどるけんさく
+		Josi: [][]string{{"の", "を"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			list, err := osWindow.List()
 			if err != nil {
 				return value.Undefined(), fmt.Errorf("窓ハンドル検索: %w", err)
@@ -81,10 +81,10 @@ func windowCommands(m map[string]command) {
 			return value.Number(float64(findWindowHandle(list, str(a, 0)))), nil
 		},
 	}
-	m["窓アクティブ"] = command{ // @ウィンドウハンドルHのウィンドウをアクティブにする // @まどあくてぃぶ
-		josi:       [][]string{{"の", "を"}},
-		returnNone: true,
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["窓アクティブ"] = stdlib.Command{ // @ウィンドウハンドルHのウィンドウをアクティブにする // @まどあくてぃぶ
+		Josi:       [][]string{{"の", "を"}},
+		ReturnNone: true,
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			h, err := handleArg("窓アクティブ", a)
 			if err != nil {
 				return value.Undefined(), err
@@ -95,10 +95,10 @@ func windowCommands(m map[string]command) {
 			return value.Undefined(), nil
 		},
 	}
-	m["窓位置移動"] = command{ // @ウィンドウハンドルHのウィンドウを配列[X,Y]に移動する // @まどいちいどう
-		josi:       [][]string{{"を", "の"}, {"に", "へ"}},
-		returnNone: true,
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["窓位置移動"] = stdlib.Command{ // @ウィンドウハンドルHのウィンドウを配列[X,Y]に移動する // @まどいちいどう
+		Josi:       [][]string{{"を", "の"}, {"に", "へ"}},
+		ReturnNone: true,
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			h, err := handleArg("窓位置移動", a)
 			if err != nil {
 				return value.Undefined(), err
@@ -113,9 +113,9 @@ func windowCommands(m map[string]command) {
 			return value.Undefined(), nil
 		},
 	}
-	m["窓ハンドルサイズ取得"] = command{ // @ウィンドウハンドルHのウィンドウのサイズを配列[W,H]で返す // @まどはんどるさいずしゅとく
-		josi: [][]string{{"の", "を"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["窓ハンドルサイズ取得"] = stdlib.Command{ // @ウィンドウハンドルHのウィンドウのサイズを配列[W,H]で返す // @まどはんどるさいずしゅとく
+		Josi: [][]string{{"の", "を"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			h, err := handleArg("窓ハンドルサイズ取得", a)
 			if err != nil {
 				return value.Undefined(), err
@@ -127,10 +127,10 @@ func windowCommands(m map[string]command) {
 			return value.ArrayValue(value.NewArray(value.Number(float64(w)), value.Number(float64(hgt)))), nil
 		},
 	}
-	m["窓ハンドルサイズ設定"] = command{ // @ウィンドウハンドルHのウィンドウのサイズを配列[W,H]に変更する // @まどはんどるさいずせってい
-		josi:       [][]string{{"を", "の"}, {"に", "へ"}},
-		returnNone: true,
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["窓ハンドルサイズ設定"] = stdlib.Command{ // @ウィンドウハンドルHのウィンドウのサイズを配列[W,H]に変更する // @まどはんどるさいずせってい
+		Josi:       [][]string{{"を", "の"}, {"に", "へ"}},
+		ReturnNone: true,
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			h, err := handleArg("窓ハンドルサイズ設定", a)
 			if err != nil {
 				return value.Undefined(), err
@@ -148,8 +148,8 @@ func windowCommands(m map[string]command) {
 			return value.Undefined(), nil
 		},
 	}
-	m["窓列挙"] = command{ // @ウィンドウの一覧を[{ハンドル,タイトル}]の配列で返す // @まどれっきょ
-		fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
+	m["窓列挙"] = stdlib.Command{ // @ウィンドウの一覧を[{ハンドル,タイトル}]の配列で返す // @まどれっきょ
+		Fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
 			list, err := osWindow.List()
 			if err != nil {
 				return value.Undefined(), fmt.Errorf("窓列挙: %w", err)

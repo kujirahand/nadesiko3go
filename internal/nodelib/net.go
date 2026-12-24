@@ -334,7 +334,7 @@ func ajaxFailure(ctx stdlib.Context, err error) (value.Value, error) {
 	return value.Undefined(), err
 }
 
-func netCommands(m map[string]command) {
+func netCommands(m map[string]stdlib.Command) {
 	client := &http.Client{Timeout: 30 * time.Second}
 
 	// ajaxOptionValue は現在の『AJAXオプション』の実効値を返す。
@@ -371,7 +371,7 @@ func netCommands(m map[string]command) {
 		return ctx.SysVar("AJAXオプション")
 	}
 
-	m["自分IPアドレス取得"] = command{fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
+	m["自分IPアドレス取得"] = stdlib.Command{Fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
 		addrs, err := net.InterfaceAddrs()
 		if err != nil {
 			return value.String("127.0.0.1"), nil
@@ -386,7 +386,7 @@ func netCommands(m map[string]command) {
 		return value.String("127.0.0.1"), nil
 	}}
 
-	m["自分IPV6アドレス取得"] = command{fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
+	m["自分IPV6アドレス取得"] = stdlib.Command{Fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
 		addrs, err := net.InterfaceAddrs()
 		if err != nil {
 			return value.String("::1"), nil
@@ -401,9 +401,9 @@ func netCommands(m map[string]command) {
 		return value.String("::1"), nil
 	}}
 
-	m["POSTデータ生成"] = command{
-		josi: [][]string{{"の", "を"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["POSTデータ生成"] = stdlib.Command{
+		Josi: [][]string{{"の", "を"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			v := stdlib.Arg(a, 0)
 			if d, ok := v.Dict(); ok {
 				return value.String(encodeDictAsFormData(d)), nil
@@ -412,9 +412,9 @@ func netCommands(m map[string]command) {
 		},
 	}
 
-	m["AJAXテキスト取得"] = command{
-		josi: [][]string{{"から", "の", "を"}},
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["AJAXテキスト取得"] = stdlib.Command{
+		Josi: [][]string{{"から", "の", "を"}},
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			reqURL := str(a, 0)
 			resp, err := doAjax(client, ajaxOptionValue(ctx), reqURL)
 			if err != nil {
@@ -431,9 +431,9 @@ func netCommands(m map[string]command) {
 	m["AJAX内容取得"] = m["AJAXテキスト取得"]
 	m["AJAX受信"] = m["AJAXテキスト取得"]
 
-	m["AJAX_JSON取得"] = command{
-		josi: [][]string{{"から", "の", "を"}},
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["AJAX_JSON取得"] = stdlib.Command{
+		Josi: [][]string{{"から", "の", "を"}},
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			reqURL := str(a, 0)
 			resp, err := doAjax(client, ajaxOptionValue(ctx), reqURL)
 			if err != nil {
@@ -448,9 +448,9 @@ func netCommands(m map[string]command) {
 		},
 	}
 
-	m["AJAXバイナリ取得"] = command{
-		josi: [][]string{{"から", "の", "を"}},
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["AJAXバイナリ取得"] = stdlib.Command{
+		Josi: [][]string{{"から", "の", "を"}},
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			reqURL := str(a, 0)
 			resp, err := doAjax(client, ajaxOptionValue(ctx), reqURL)
 			if err != nil {
@@ -469,9 +469,9 @@ func netCommands(m map[string]command) {
 		},
 	}
 
-	m["POST送信"] = command{
-		josi: [][]string{{"まで", "へ", "に"}, {"を", "の"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["POST送信"] = stdlib.Command{
+		Josi: [][]string{{"まで", "へ", "に"}, {"を", "の"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			reqURL := str(a, 0)
 			var bodyStr string
 			v := stdlib.Arg(a, 1)
@@ -493,9 +493,9 @@ func netCommands(m map[string]command) {
 		},
 	}
 
-	m["POSTフォーム送信"] = command{
-		josi: [][]string{{"まで", "へ", "に"}, {"を", "の"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["POSTフォーム送信"] = stdlib.Command{
+		Josi: [][]string{{"まで", "へ", "に"}, {"を", "の"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			reqURL := str(a, 0)
 			v := stdlib.Arg(a, 1)
 			body, contentType, err := buildMultipartForm("POSTフォーム送信", v)
@@ -515,10 +515,10 @@ func netCommands(m map[string]command) {
 		},
 	}
 
-	m["AJAXオプション設定"] = command{
-		josi:       [][]string{{"に", "へ", "と"}},
-		returnNone: true,
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["AJAXオプション設定"] = stdlib.Command{
+		Josi:       [][]string{{"に", "へ", "と"}},
+		ReturnNone: true,
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			v := stdlib.Arg(a, 0)
 			ctx.SetSysVar("AJAXオプション", v)
 			// システム変数に記憶領域が無い場合に備えた控え（ajaxOptionValue のコメント参照）。
@@ -527,10 +527,10 @@ func netCommands(m map[string]command) {
 		},
 	}
 
-	m["AJAX失敗時"] = command{
-		josi:       [][]string{{"の"}},
-		returnNone: true,
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["AJAX失敗時"] = stdlib.Command{
+		Josi:       [][]string{{"の"}},
+		ReturnNone: true,
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			cb := stdlib.Arg(a, 0)
 			// 大域変数として宣言しているプログラムとの互換のためシステム変数にも書く。
 			ctx.SetSysVar("AJAX:ONERROR", cb)
@@ -561,14 +561,14 @@ func netCommands(m map[string]command) {
 		}
 		return value.Undefined(), nil
 	}
-	m["AJAX送信時"] = command{josi: [][]string{{"の", "で"}, {"まで", "へ", "に"}}, returnNone: true, fn: ajaxSendFn}
-	m["AJAX受信時"] = command{josi: [][]string{{"で", "の"}, {"から", "を", "まで", "へ", "に"}}, returnNone: true, fn: ajaxSendFn}
-	m["GET送信時"] = command{josi: [][]string{{"の", "で"}, {"まで", "へ", "に", "から", "を"}}, returnNone: true, fn: ajaxSendFn}
+	m["AJAX送信時"] = stdlib.Command{Josi: [][]string{{"の", "で"}, {"まで", "へ", "に"}}, ReturnNone: true, Fn: ajaxSendFn}
+	m["AJAX受信時"] = stdlib.Command{Josi: [][]string{{"で", "の"}, {"から", "を", "まで", "へ", "に"}}, ReturnNone: true, Fn: ajaxSendFn}
+	m["GET送信時"] = stdlib.Command{Josi: [][]string{{"の", "で"}, {"まで", "へ", "に", "から", "を"}}, ReturnNone: true, Fn: ajaxSendFn}
 
-	m["POST送信時"] = command{
-		josi:       [][]string{{"の", "で"}, {"まで", "へ", "に"}, {"を", "の", "で"}},
-		returnNone: true,
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["POST送信時"] = stdlib.Command{
+		Josi:       [][]string{{"の", "で"}, {"まで", "へ", "に"}, {"を", "の", "で"}},
+		ReturnNone: true,
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			callbackVal := stdlib.Arg(a, 0)
 			reqURL := str(a, 1)
 			var bodyStr string
@@ -596,10 +596,10 @@ func netCommands(m map[string]command) {
 		},
 	}
 
-	m["POSTフォーム送信時"] = command{
-		josi:       [][]string{{"の", "で"}, {"まで", "へ", "に"}, {"を", "の", "で"}},
-		returnNone: true,
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["POSTフォーム送信時"] = stdlib.Command{
+		Josi:       [][]string{{"の", "で"}, {"まで", "へ", "に"}, {"を", "の", "で"}},
+		ReturnNone: true,
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			callbackVal := stdlib.Arg(a, 0)
 			reqURL := str(a, 1)
 			v := stdlib.Arg(a, 2)
@@ -626,9 +626,9 @@ func netCommands(m map[string]command) {
 		},
 	}
 
-	m["AJAX保障送信"] = command{
-		josi: [][]string{{"まで", "へ", "に", "の", "から", "を"}},
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["AJAX保障送信"] = stdlib.Command{
+		Josi: [][]string{{"まで", "へ", "に", "の", "から", "を"}},
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			reqURL := str(a, 0)
 			resp, err := doAjax(client, ajaxOptionValue(ctx), reqURL)
 			if err != nil {
@@ -642,22 +642,22 @@ func netCommands(m map[string]command) {
 			return value.String(string(data)), nil
 		},
 	}
-	m["HTTP保障取得"] = command{
-		josi: [][]string{{"の", "から", "を", "まで", "へ", "に"}},
-		fn:   m["AJAX保障送信"].fn,
+	m["HTTP保障取得"] = stdlib.Command{
+		Josi: [][]string{{"の", "から", "を", "まで", "へ", "に"}},
+		Fn:   m["AJAX保障送信"].Fn,
 	}
 	m["GET保障送信"] = m["AJAX保障送信"]
 
-	m["POST保障送信"] = command{
-		josi: [][]string{{"まで", "へ", "に", "の", "から", "を"}, {"を", "の", "で"}},
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
-			return m["POST送信"].fn(ctx, a)
+	m["POST保障送信"] = stdlib.Command{
+		Josi: [][]string{{"まで", "へ", "に", "の", "から", "を"}, {"を", "の", "で"}},
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+			return m["POST送信"].Fn(ctx, a)
 		},
 	}
 
-	m["POSTフォーム保障送信"] = command{
-		josi: [][]string{{"まで", "へ", "に", "の", "から", "を"}, {"を", "の", "で"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["POSTフォーム保障送信"] = stdlib.Command{
+		Josi: [][]string{{"まで", "へ", "に", "の", "から", "を"}, {"を", "の", "で"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			reqURL := str(a, 0)
 			v := stdlib.Arg(a, 1)
 			body, contentType, err := buildMultipartForm("POSTフォーム保障送信", v)
@@ -677,9 +677,9 @@ func netCommands(m map[string]command) {
 		},
 	}
 
-	m["DISCORD送信"] = command{
-		josi: [][]string{{"へ", "に"}, {"を", "の"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["DISCORD送信"] = stdlib.Command{
+		Josi: [][]string{{"へ", "に"}, {"を", "の"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			webhookURL := str(a, 0)
 			msg := str(a, 1)
 			payload := map[string]string{"content": msg}
@@ -699,10 +699,10 @@ func netCommands(m map[string]command) {
 		},
 	}
 
-	m["DISCORDファイル送信"] = command{
-		josi:       [][]string{{"へ", "に"}, {"と"}, {"を"}},
-		returnNone: true,
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["DISCORDファイル送信"] = stdlib.Command{
+		Josi:       [][]string{{"へ", "に"}, {"と"}, {"を"}},
+		ReturnNone: true,
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			webhookURL := str(a, 0)
 			filePath := str(a, 1)
 			msg := str(a, 2)

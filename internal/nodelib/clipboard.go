@@ -33,11 +33,11 @@ func (systemClipboardDriver) Write(ctx context.Context, format clipboard.Format,
 
 var osClipboard clipboardDriver = systemClipboardDriver{}
 
-func clipboardCommands(m map[string]command) {
-	m["クリップボード変更"] = command{ // @文字列でOSのクリップボードを変更する // @くりっぷぼーどへんこう
-		josi:       [][]string{{"へ", "に"}},
-		returnNone: true,
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+func clipboardCommands(m map[string]stdlib.Command) {
+	m["クリップボード変更"] = stdlib.Command{ // @文字列でOSのクリップボードを変更する // @くりっぷぼーどへんこう
+		Josi:       [][]string{{"へ", "に"}},
+		ReturnNone: true,
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			if err := osClipboard.Init(); err != nil {
 				return value.Undefined(), fmt.Errorf("クリップボードを初期化できません: %w", err)
 			}
@@ -48,8 +48,8 @@ func clipboardCommands(m map[string]command) {
 		},
 	}
 
-	m["クリップボード取得"] = command{ // @OSのクリップボードの文字列を取得する // @くりっぷぼーどしゅとく
-		fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
+	m["クリップボード取得"] = stdlib.Command{ // @OSのクリップボードの文字列を取得する // @くりっぷぼーどしゅとく
+		Fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
 			if err := osClipboard.Init(); err != nil {
 				return value.Undefined(), fmt.Errorf("クリップボードを初期化できません: %w", err)
 			}

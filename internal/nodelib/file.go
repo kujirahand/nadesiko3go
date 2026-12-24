@@ -33,18 +33,18 @@ func constants() map[string]any {
 }
 
 // commands lists every nodelib command.
-func commands() map[string]command {
-	m := map[string]command{}
+func commands() map[string]stdlib.Command {
+	m := map[string]stdlib.Command{}
 
 	// --- ファイルの読み書き ---
 
-	m["開"] = command{josi: [][]string{{"を", "から"}}, fn: readFile}
+	m["開"] = stdlib.Command{Josi: [][]string{{"を", "から"}}, Fn: readFile}
 	m["読"] = m["開"]
-	m["バイナリ読"] = command{josi: [][]string{{"を", "から"}}, fn: readBinaryFile}
-	m["保存"] = command{josi: [][]string{{"を"}, {"に", "へ"}}, returnNone: true, fn: writeFile}
-	m["追記"] = command{josi: [][]string{{"を"}, {"に", "へ"}}, returnNone: true, fn: appendFile} // @文字列Aをファイルパスの末尾に追記する // @ついき
+	m["バイナリ読"] = stdlib.Command{Josi: [][]string{{"を", "から"}}, Fn: readBinaryFile}
+	m["保存"] = stdlib.Command{Josi: [][]string{{"を"}, {"に", "へ"}}, ReturnNone: true, Fn: writeFile}
+	m["追記"] = stdlib.Command{Josi: [][]string{{"を"}, {"に", "へ"}}, ReturnNone: true, Fn: appendFile} // @文字列Aをファイルパスの末尾に追記する // @ついき
 
-	m["存在"] = command{josi: [][]string{{"が", "の"}}, fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["存在"] = stdlib.Command{Josi: [][]string{{"が", "の"}}, Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 		// 同梱したリソースも「存在する」ものとして数える
 		if _, ok := ctx.ReadResource(str(a, 0)); ok {
 			return value.Bool(true), nil
@@ -52,24 +52,24 @@ func commands() map[string]command {
 		info, err := os.Stat(str(a, 0))
 		return value.Bool(err == nil && !info.IsDir()), nil
 	}}
-	m["フォルダ存在"] = command{josi: [][]string{{"が", "の"}}, fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["フォルダ存在"] = stdlib.Command{Josi: [][]string{{"が", "の"}}, Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 		info, err := os.Stat(str(a, 0))
 		return value.Bool(err == nil && info.IsDir()), nil
 	}}
-	m["フォルダ作成"] = command{josi: [][]string{{"の", "を", "に", "へ"}}, returnNone: true,
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["フォルダ作成"] = stdlib.Command{Josi: [][]string{{"の", "を", "に", "へ"}}, ReturnNone: true,
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			return value.Undefined(), os.MkdirAll(str(a, 0), 0o755)
 		}}
-	m["ファイル削除"] = command{josi: [][]string{{"の", "を"}}, returnNone: true,
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["ファイル削除"] = stdlib.Command{Josi: [][]string{{"の", "を"}}, ReturnNone: true,
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			return value.Undefined(), os.Remove(str(a, 0))
 		}}
-	m["ショートカットファイル作成"] = command{josi: [][]string{{"を", "から"}, {"に", "へ"}}, returnNone: true, // @ファイルへのショートカットファイル(.lnk)を作成する // @しょーとかっとふぁいるさくせい
-		fn: createShortcut}
-	m["シンボリックリンク作成"] = command{josi: [][]string{{"を", "から"}, {"に", "へ"}}, returnNone: true, // @ファイルへのシンボリックリンクを作成する // @しんぼりっくりんくさくせい
-		fn: createSymbolicLink}
-	m["ファイル削除時"] = command{josi: [][]string{{"で", "を", "の"}, {"の", "を"}},
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["ショートカットファイル作成"] = stdlib.Command{Josi: [][]string{{"を", "から"}, {"に", "へ"}}, ReturnNone: true, // @ファイルへのショートカットファイル(.lnk)を作成する // @しょーとかっとふぁいるさくせい
+		Fn: createShortcut}
+	m["シンボリックリンク作成"] = stdlib.Command{Josi: [][]string{{"を", "から"}, {"に", "へ"}}, ReturnNone: true, // @ファイルへのシンボリックリンクを作成する // @しんぼりっくりんくさくせい
+		Fn: createSymbolicLink}
+	m["ファイル削除時"] = stdlib.Command{Josi: [][]string{{"で", "を", "の"}, {"の", "を"}},
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			if err := os.RemoveAll(str(a, 1)); err != nil {
 				return value.Undefined(), fileError("削除でき", str(a, 1), err)
 			}
@@ -78,16 +78,16 @@ func commands() map[string]command {
 			}
 			return value.Undefined(), nil
 		}}
-	m["ファイル移動"] = command{josi: [][]string{{"を", "から"}, {"に", "へ"}}, returnNone: true,
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["ファイル移動"] = stdlib.Command{Josi: [][]string{{"を", "から"}, {"に", "へ"}}, ReturnNone: true,
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			return value.Undefined(), moveEntry(ctx, str(a, 0), str(a, 1), isOverwrite(ctx))
 		}}
-	m["ファイル上書移動"] = command{josi: [][]string{{"を", "から"}, {"に", "へ"}}, returnNone: true,
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["ファイル上書移動"] = stdlib.Command{Josi: [][]string{{"を", "から"}, {"に", "へ"}}, ReturnNone: true,
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			return value.Undefined(), moveEntry(ctx, str(a, 0), str(a, 1), true)
 		}}
-	m["ファイル移動時"] = command{josi: [][]string{{"で", "を", "の"}, {"から", "を"}, {"に", "へ"}},
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["ファイル移動時"] = stdlib.Command{Josi: [][]string{{"で", "を", "の"}, {"から", "を"}, {"に", "へ"}},
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			if err := moveEntry(ctx, str(a, 1), str(a, 2), isOverwrite(ctx)); err != nil {
 				return value.Undefined(), err
 			}
@@ -96,16 +96,16 @@ func commands() map[string]command {
 			}
 			return value.Undefined(), nil
 		}}
-	m["ファイルコピー"] = command{josi: [][]string{{"を", "から"}, {"に", "へ"}}, returnNone: true,
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["ファイルコピー"] = stdlib.Command{Josi: [][]string{{"を", "から"}, {"に", "へ"}}, ReturnNone: true,
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			return value.Undefined(), copyMergeWithProgress(str(a, 0), str(a, 1), isOverwrite(ctx), ctx)
 		}}
-	m["ファイル上書コピー"] = command{josi: [][]string{{"を", "から"}, {"に", "へ"}}, returnNone: true,
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["ファイル上書コピー"] = stdlib.Command{Josi: [][]string{{"を", "から"}, {"に", "へ"}}, ReturnNone: true,
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			return value.Undefined(), copyMergeWithProgress(str(a, 0), str(a, 1), true, ctx)
 		}}
-	m["ファイルコピー時"] = command{josi: [][]string{{"で", "を", "の"}, {"から", "を"}, {"に", "へ"}},
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["ファイルコピー時"] = stdlib.Command{Josi: [][]string{{"で", "を", "の"}, {"から", "を"}, {"に", "へ"}},
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			if err := copyMergeWithProgress(str(a, 1), str(a, 2), isOverwrite(ctx), ctx); err != nil {
 				return value.Undefined(), err
 			}
@@ -114,20 +114,20 @@ func commands() map[string]command {
 			}
 			return value.Undefined(), nil
 		}}
-	m["ファイル処理時"] = command{josi: [][]string{{"を", "で", "の"}}, returnNone: true,
-		fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+	m["ファイル処理時"] = stdlib.Command{Josi: [][]string{{"を", "で", "の"}}, ReturnNone: true,
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
 			ctx.SetCommandState("__fileProcessCallback", stdlib.Arg(a, 0))
 			ctx.SetCommandState("__fileProcessStop", value.Bool(false))
 			return value.Undefined(), nil
 		}}
-	m["ファイル処理強制停止"] = command{returnNone: true,
-		fn: func(ctx stdlib.Context, _ []value.Value) (value.Value, error) {
+	m["ファイル処理強制停止"] = stdlib.Command{ReturnNone: true,
+		Fn: func(ctx stdlib.Context, _ []value.Value) (value.Value, error) {
 			ctx.SetCommandState("__fileProcessStop", value.Bool(true))
 			return value.Undefined(), nil
 		}}
 
-	m["ファイルサイズ取得"] = command{josi: [][]string{{"の", "を", "から"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["ファイルサイズ取得"] = stdlib.Command{Josi: [][]string{{"の", "を", "から"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			info, err := os.Stat(str(a, 0))
 			if err != nil {
 				return value.Number(-1), nil
@@ -135,8 +135,8 @@ func commands() map[string]command {
 			return value.Number(float64(info.Size())), nil
 		}}
 
-	m["ファイル情報取得"] = command{josi: [][]string{{"の", "を", "から"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["ファイル情報取得"] = stdlib.Command{Josi: [][]string{{"の", "を", "から"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			info, err := os.Stat(str(a, 0))
 			if err != nil {
 				return value.Undefined(), fileError("情報取得でき", str(a, 0), err)
@@ -152,24 +152,24 @@ func commands() map[string]command {
 			return value.DictValue(d), nil
 		}}
 
-	m["ファイル列挙"] = command{josi: [][]string{{"の", "を", "で"}}, fn: listFiles}
-	m["全ファイル列挙"] = command{josi: [][]string{{"の", "を", "で"}}, fn: listAllFiles}
+	m["ファイル列挙"] = stdlib.Command{Josi: [][]string{{"の", "を", "で"}}, Fn: listFiles}
+	m["全ファイル列挙"] = stdlib.Command{Josi: [][]string{{"の", "を", "で"}}, Fn: listAllFiles}
 
 	// --- パス操作 ---
 
 	m["ファイル名抽出"] = pathCommand(filepath.Base)
 	m["パス抽出"] = pathCommand(filepath.Dir)
 	m["拡張子抽出"] = pathCommand(filepath.Ext)
-	m["絶対パス変換"] = command{josi: [][]string{{"を", "の"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["絶対パス変換"] = stdlib.Command{Josi: [][]string{{"を", "の"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			abs, err := filepath.Abs(str(a, 0))
 			if err != nil {
 				return value.Undefined(), err
 			}
 			return value.String(abs), nil
 		}}
-	m["相対パス展開"] = command{josi: [][]string{{"を"}, {"で"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["相対パス展開"] = stdlib.Command{Josi: [][]string{{"を"}, {"で"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			base := str(a, 0)
 			rel := str(a, 1)
 			abs, err := filepath.Abs(filepath.Join(base, rel))
@@ -178,8 +178,8 @@ func commands() map[string]command {
 			}
 			return value.String(abs), nil
 		}}
-	m["パス結合"] = command{josi: [][]string{{"と", "を"}}, variadic: true, // @複数のパス断片をOS標準の区切り文字で結合して返す // @ぱすけつごう
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["パス結合"] = stdlib.Command{Josi: [][]string{{"と", "を"}}, Variadic: true, // @複数のパス断片をOS標準の区切り文字で結合して返す // @ぱすけつごう
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			parts := make([]string, 0, len(a))
 			for i := range a {
 				parts = append(parts, str(a, i))
@@ -189,7 +189,7 @@ func commands() map[string]command {
 
 	// --- 作業フォルダ ---
 
-	m["カレントディレクトリ取得"] = command{fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
+	m["カレントディレクトリ取得"] = stdlib.Command{Fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
 		dir, err := os.Getwd()
 		if err != nil {
 			return value.Undefined(), err
@@ -198,18 +198,18 @@ func commands() map[string]command {
 	}}
 	m["作業フォルダ取得"] = m["カレントディレクトリ取得"]
 
-	m["カレントディレクトリ変更"] = command{josi: [][]string{{"に", "へ"}}, returnNone: true,
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["カレントディレクトリ変更"] = stdlib.Command{Josi: [][]string{{"に", "へ"}}, ReturnNone: true,
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			dir := str(a, 0)
 			return value.Undefined(), os.Chdir(filepath.Clean(dir))
 		}}
 	m["作業フォルダ変更"] = m["カレントディレクトリ変更"]
 
-	m["テンポラリフォルダ"] = command{fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
+	m["テンポラリフォルダ"] = stdlib.Command{Fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
 		return value.String(os.TempDir()), nil
 	}}
-	m["一時フォルダ作成"] = command{josi: [][]string{{"に", "へ"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	m["一時フォルダ作成"] = stdlib.Command{Josi: [][]string{{"に", "へ"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			// 省略・空白・文字列以外が指定されたときはOSのテンポラリフォルダを使う
 			dir := ""
 			if a0 := stdlib.Arg(a, 0); a0.Kind() == value.KindString {
@@ -224,21 +224,21 @@ func commands() map[string]command {
 			}
 			return value.String(tmp), nil
 		}}
-	m["ホームディレクトリ取得"] = command{fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
+	m["ホームディレクトリ取得"] = stdlib.Command{Fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
 		dir, err := os.UserHomeDir()
 		if err != nil {
 			return value.String(""), nil
 		}
 		return value.String(dir), nil
 	}}
-	m["デスクトップ"] = command{fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
+	m["デスクトップ"] = stdlib.Command{Fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
 		return value.String(deskutil.Dir()), nil
 	}}
-	m["マイドキュメント"] = command{fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
+	m["マイドキュメント"] = stdlib.Command{Fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
 		dir, _ := os.UserHomeDir()
 		return value.String(filepath.Join(dir, "Documents")), nil
 	}}
-	m["母艦パス取得"] = command{fn: func(ctx stdlib.Context, _ []value.Value) (value.Value, error) {
+	m["母艦パス取得"] = stdlib.Command{Fn: func(ctx stdlib.Context, _ []value.Value) (value.Value, error) {
 		if v := ctx.SysVar("母艦パス"); v.Kind() == value.KindString && value.ToString(v) != "" {
 			return v, nil
 		}
@@ -261,9 +261,9 @@ func commands() map[string]command {
 }
 
 // pathCommand builds the commands that just transform a path string.
-func pathCommand(f func(string) string) command {
-	return command{josi: [][]string{{"の", "を", "から"}},
-		fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
+func pathCommand(f func(string) string) stdlib.Command {
+	return stdlib.Command{Josi: [][]string{{"の", "を", "から"}},
+		Fn: func(_ stdlib.Context, a []value.Value) (value.Value, error) {
 			return value.String(f(str(a, 0))), nil
 		}}
 }

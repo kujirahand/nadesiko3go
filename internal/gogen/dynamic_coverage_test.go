@@ -311,10 +311,11 @@ func (scan *pkgScan) exprIsDynamic(expr ast.Expr, seen map[string]bool) bool {
 	case *ast.FuncLit:
 		return scan.bodyIsDynamic(e.Body)
 	case *ast.CompositeLit:
-		// command{..., fn: <式>} の形は fn フィールドをたどる
+		// stdlib.Command{..., Fn: <式>} の形は Fn フィールドをたどる
+		// (小文字の fn は同じ形の他の構造体のために残す)
 		for _, elt := range e.Elts {
 			if kv, ok := elt.(*ast.KeyValueExpr); ok {
-				if id, ok := kv.Key.(*ast.Ident); ok && id.Name == "fn" {
+				if id, ok := kv.Key.(*ast.Ident); ok && (id.Name == "Fn" || id.Name == "fn") {
 					return scan.exprIsDynamic(kv.Value, seen)
 				}
 			}
@@ -335,8 +336,8 @@ func (scan *pkgScan) exprIsDynamic(expr ast.Expr, seen map[string]bool) bool {
 		if scan.dynFn[e.Sel.Name] {
 			return true
 		}
-		// m["別名"].fn の形は、参照先の命令をたどる
-		if name, ok := indexStringKey(e.X); ok && e.Sel.Name == "fn" {
+		// m["別名"].Fn (または .fn) の形は、参照先の命令をたどる
+		if name, ok := indexStringKey(e.X); ok && (e.Sel.Name == "Fn" || e.Sel.Name == "fn") {
 			return scan.commandIsDynamic(name, seen)
 		}
 		return false
