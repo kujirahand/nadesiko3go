@@ -16,6 +16,7 @@ import (
 	"github.com/kujirahand/nadesiko3go/internal/format"
 	"github.com/kujirahand/nadesiko3go/internal/gogen"
 	"github.com/kujirahand/nadesiko3go/internal/imagelib"
+	"github.com/kujirahand/nadesiko3go/internal/maillib"
 	"github.com/kujirahand/nadesiko3go/internal/officelib"
 	"github.com/kujirahand/nadesiko3go/internal/pdflib"
 	"github.com/kujirahand/nadesiko3go/internal/sqlitelib"
@@ -24,7 +25,7 @@ import (
 )
 
 func init() {
-	vm.RegisterPlugin(sqlitelib.New(), officelib.New(), pdflib.New(), imagelib.New())
+	vm.RegisterPlugin(sqlitelib.New(), officelib.New(), pdflib.New(), imagelib.New(), maillib.New())
 }
 
 // Version is the current release version of gonako.

@@ -24,6 +24,7 @@ import (
 	"github.com/kujirahand/nadesiko3go/internal/imagelib"
 	"github.com/kujirahand/nadesiko3go/internal/inilib"
 	"github.com/kujirahand/nadesiko3go/internal/ir"
+	"github.com/kujirahand/nadesiko3go/internal/maillib"
 	"github.com/kujirahand/nadesiko3go/internal/mathlib"
 	"github.com/kujirahand/nadesiko3go/internal/nodelib"
 	"github.com/kujirahand/nadesiko3go/internal/officelib"
@@ -162,6 +163,7 @@ func PDFLib() Plugin    { return pdflib.New() }
 func ImageLib() Plugin  { return imagelib.New() }
 func TOMLLib() Plugin   { return tomllib.New() }
 func INILib() Plugin    { return inilib.New() }
+func MailLib() Plugin   { return maillib.New() }
 
 // --- 実行 (internal/vm) ---
 

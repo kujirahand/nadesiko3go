@@ -7,6 +7,7 @@ import (
 	"github.com/kujirahand/nadesiko3go/internal/csvlib"
 	"github.com/kujirahand/nadesiko3go/internal/imagelib"
 	"github.com/kujirahand/nadesiko3go/internal/inilib"
+	"github.com/kujirahand/nadesiko3go/internal/maillib"
 	"github.com/kujirahand/nadesiko3go/internal/mathlib"
 	"github.com/kujirahand/nadesiko3go/internal/nodelib"
 	"github.com/kujirahand/nadesiko3go/internal/officelib"
@@ -42,6 +43,7 @@ var pluginConstructors = map[string]pluginSpec{
 	"imagelib":  {func() stdlib.Plugin { return imagelib.New() }, "rt.ImageLib()", "", ""},
 	"tomllib":   {func() stdlib.Plugin { return tomllib.New() }, "rt.TOMLLib()", "", ""},
 	"inilib":    {func() stdlib.Plugin { return inilib.New() }, "rt.INILib()", "", ""},
+	"maillib":   {func() stdlib.Plugin { return maillib.New() }, "rt.MailLib()", "", ""},
 }
 
 // ExternalPlugin は、ホスト側バイナリだけがリンクするプラグインを
@@ -91,7 +93,7 @@ func pluginImportsFor(names []string) ([][2]string, error) {
 // コンパイル側と生成コード側のレジストリを揃えるため、従来の順序を保つ。
 // 呼び出し元が変更できるよう、毎回新しいスライスを返す。
 func DefaultPlugins() []string {
-	return []string{"nodelib", "csvlib", "mathlib", "tomllib", "inilib", "sqlitelib", "officelib", "pdflib", "imagelib"}
+	return []string{"nodelib", "csvlib", "mathlib", "tomllib", "inilib", "sqlitelib", "officelib", "pdflib", "imagelib", "maillib"}
 }
 
 // PluginNames lists the plugins BuildRegistry and Generate know, sorted.
