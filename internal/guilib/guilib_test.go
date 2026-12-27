@@ -706,8 +706,8 @@ func TestFileDialogCommands(t *testing.T) {
 	var saveDir, saveName, saveExtension string
 	var folderDir string
 	p := &Plugin{dialogs: fileDialogs{
-		open: func(defaultDir, extension string) (string, error) {
-			openDir, openExtension = defaultDir, extension
+		open: func(defaultDir string, extensions []string) (string, error) {
+			openDir, openExtension = defaultDir, strings.Join(extensions, ";")
 			return "/tmp/opened.txt", nil
 		},
 		save: func(defaultDir, defaultName, extension string) (string, error) {
@@ -745,6 +745,21 @@ func TestFileDialogCommands(t *testing.T) {
 	}
 	if folderDir == "" {
 		t.Error("folder dialog did not receive 母艦パス")
+	}
+
+	// 複数拡張子: 開くは全て、保存は先頭の有効な拡張子が渡る
+	out.Reset()
+	openExtension, saveExtension = "", ""
+	code = `「*.jpg;*.png」のファイル選択
+「;*.*;*.jpg;*.png」の保存ファイル選択`
+	if err := vm.RunWithHostAndRegistry(code, "gui.nako3", registry, host); err != nil {
+		t.Fatal(err)
+	}
+	if openExtension != ".jpg;.png" {
+		t.Errorf("open extensions = %q, want .jpg;.png", openExtension)
+	}
+	if saveExtension != ".jpg" {
+		t.Errorf("save extension = %q, want .jpg", saveExtension)
 	}
 }
 

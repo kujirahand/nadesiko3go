@@ -404,7 +404,7 @@ func (p *Plugin) commands() map[string]stdlib.Command {
 			ReturnNone: true,
 			Fn:         p.cmdOnSubmit,
 		},
-		"ファイル選択": { // @指定した拡張子のファイルをOS標準ダイアログで選択してパスを返す // @ふぁいるせんたく
+		"ファイル選択": { // @指定した拡張子（「*.jpg;*.png」のように「;」区切りで複数指定可）のファイルをOS標準ダイアログで選択してパスを返す // @ふぁいるせんたく
 			Josi: [][]string{{"の"}},
 			Fn:   p.cmdSelectFile,
 		},
@@ -1179,7 +1179,7 @@ func (p *Plugin) cmdOnFileDrop(ctx stdlib.Context, args []value.Value) (value.Va
 func (p *Plugin) cmdSelectFile(ctx stdlib.Context, args []value.Value) (value.Value, error) {
 	path, err := p.dialogs.open(
 		normalizeDefaultDir(contextBaseDir(ctx)),
-		normalizeExtension(value.ToString(stdlib.Arg(args, 0))),
+		normalizeExtensions(value.ToString(stdlib.Arg(args, 0))),
 	)
 	if err != nil {
 		return value.String(""), err
@@ -1188,6 +1188,8 @@ func (p *Plugin) cmdSelectFile(ctx stdlib.Context, args []value.Value) (value.Va
 }
 
 func (p *Plugin) cmdSelectSaveFile(ctx stdlib.Context, args []value.Value) (value.Value, error) {
+	// 保存先の拡張子は単一が自然なので、「;」区切りで複数指定されたら
+	// 先頭の有効な拡張子を既定の名前・補完に使う
 	extension := normalizeExtension(value.ToString(stdlib.Arg(args, 0)))
 	path, err := p.dialogs.save(normalizeDefaultDir(contextBaseDir(ctx)), defaultFileName(extension), extension)
 	if err != nil {

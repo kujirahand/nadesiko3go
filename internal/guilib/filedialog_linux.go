@@ -9,21 +9,17 @@ import (
 	"strings"
 )
 
-func openFileDialogPlatform(defaultDir, extension string) (string, error) {
+func openFileDialogPlatform(defaultDir string, extensions []string) (string, error) {
 	if _, err := exec.LookPath("zenity"); err == nil {
 		args := []string{"--file-selection", "--title=ファイルを開く", "--filename=" + defaultDir + "/"}
-		if extension != "" {
-			args = append(args, "--file-filter=対象ファイル | *"+extension)
+		if filter := zenityFileFilter(extensions); filter != "" {
+			args = append(args, filter)
 		}
 		args = append(args, "--file-filter=すべてのファイル | *")
 		return runLinuxDialog("zenity", args...)
 	}
 	if _, err := exec.LookPath("kdialog"); err == nil {
-		filter := "*|すべてのファイル (*)"
-		if extension != "" {
-			filter = "*" + extension + "|対象ファイル (*" + extension + ")\n" + filter
-		}
-		return runLinuxDialog("kdialog", "--getopenfilename", defaultDir, filter)
+		return runLinuxDialog("kdialog", "--getopenfilename", defaultDir, kdialogFileFilter(extensions))
 	}
 	return "", fmt.Errorf("zenity または kdialog が見つかりません")
 }
@@ -33,17 +29,17 @@ func saveFileDialogPlatform(defaultDir, defaultName, extension string) (string, 
 	if _, err := exec.LookPath("zenity"); err == nil {
 		args := []string{"--file-selection", "--save", "--confirm-overwrite", "--title=名前を付けて保存", "--filename=" + defaultPath}
 		if extension != "" {
-			args = append(args, "--file-filter=対象ファイル | *"+extension)
+			args = append(args, zenityFileFilter([]string{extension}))
 		}
 		args = append(args, "--file-filter=すべてのファイル | *")
 		return runLinuxDialog("zenity", args...)
 	}
 	if _, err := exec.LookPath("kdialog"); err == nil {
-		filter := "*|すべてのファイル (*)"
+		var exts []string
 		if extension != "" {
-			filter = "*" + extension + "|対象ファイル (*" + extension + ")\n" + filter
+			exts = []string{extension}
 		}
-		return runLinuxDialog("kdialog", "--getsavefilename", defaultPath, filter)
+		return runLinuxDialog("kdialog", "--getsavefilename", defaultPath, kdialogFileFilter(exts))
 	}
 	return "", fmt.Errorf("zenity または kdialog が見つかりません")
 }

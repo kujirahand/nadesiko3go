@@ -5,6 +5,7 @@ package guilib
 import (
 	"fmt"
 	"runtime"
+	"strings"
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
@@ -85,11 +86,12 @@ func utf16WithNULs(value string) []uint16 {
 	return append(utf16.Encode([]rune(value)), 0)
 }
 
-func windowsDialogFilter(extension string) []uint16 {
-	if extension == "" {
+// windowsDialogFilter は複数拡張子を「*.jpg;*.png」の1つのフィルター項目にまとめる。
+func windowsDialogFilter(extensions []string) []uint16 {
+	if len(extensions) == 0 {
 		return utf16WithNULs("すべてのファイル (*.*)\x00*.*\x00")
 	}
-	pattern := "*" + extension
+	pattern := strings.Join(globPatterns(extensions), ";")
 	return utf16WithNULs("対象ファイル (" + pattern + ")\x00" + pattern + "\x00すべてのファイル (*.*)\x00*.*\x00")
 }
 
@@ -106,14 +108,14 @@ func commonDialogError() error {
 	return fmt.Errorf("Windowsファイルダイアログエラー: 0x%04X", code)
 }
 
-func openFileDialogPlatform(defaultDir, extension string) (string, error) {
+func openFileDialogPlatform(defaultDir string, extensions []string) (string, error) {
 	fileBuffer := make([]uint16, 32768)
 	initialDir, err := syscall.UTF16PtrFromString(defaultDir)
 	if err != nil {
 		return "", err
 	}
 	title, _ := syscall.UTF16PtrFromString("ファイルを開く")
-	filter := windowsDialogFilter(extension)
+	filter := windowsDialogFilter(extensions)
 	dialog := openFileNameW{
 		owner:       activeWindowHandle(),
 		filter:      &filter[0],
@@ -143,7 +145,11 @@ func saveFileDialogPlatform(defaultDir, defaultName, extension string) (string, 
 		return "", err
 	}
 	title, _ := syscall.UTF16PtrFromString("名前を付けて保存")
-	filter := windowsDialogFilter(extension)
+	var saveExtensions []string
+	if extension != "" {
+		saveExtensions = []string{extension}
+	}
+	filter := windowsDialogFilter(saveExtensions)
 	var defaultExtension *uint16
 	if extension != "" {
 		defaultExtension, _ = syscall.UTF16PtrFromString(extension[1:])

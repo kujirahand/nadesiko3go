@@ -93,6 +93,104 @@ B="sub/*.txt"のファイル列挙
 	}
 }
 
+// 『ファイル列挙』の「;」区切り複数指定と、拡張子の大小文字無視（#638）。
+func TestFileListMultiMask(t *testing.T) {
+	dir := t.TempDir()
+	got := runIn(t, dir, `"sub/deep"のフォルダ作成
+「a」を"sub/1.txt"に保存
+「b」を"sub/2.JPG"に保存
+「c」を"sub/3.png"に保存
+「d」を"sub/4.md"に保存
+「e」を"sub/deep/5.png"に保存
+A="sub/*.jpg;*.png"のファイル列挙
+「複数: {A}」と表示
+B="sub/*.jpg;sub/*.png"のファイル列挙
+「各要素にフォルダ: {B}」と表示
+C="sub/*.JPG;*.TXT"のファイル列挙
+「大文字指定: {C}」と表示
+D="sub/*.png"のファイル列挙
+「単一: {D}」と表示
+E="sub/*.jpg; ;*.md;"のファイル列挙
+「空要素: {E}」と表示
+F="sub/*.txt;*.TXT"のファイル列挙
+「重複排除: {F}」と表示
+G="sub/*.txt;*.png"の全ファイル列挙
+「全列挙: {Gの要素数}」と表示
+H="sub/*.PNG"の全ファイル列挙
+「全列挙大小: {Hの要素数}」と表示`)
+
+	want := strings.Join([]string{
+		"複数: 2.JPG,3.png",
+		"各要素にフォルダ: 2.JPG,3.png",
+		"大文字指定: 1.txt,2.JPG",
+		"単一: 3.png",
+		"空要素: 2.JPG,4.md",
+		"重複排除: 1.txt",
+		"全列挙: 3",
+		"全列挙大小: 2",
+	}, "\n")
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// 文字クラス・「;」を含むフォルダ名・別フォルダの同名ファイルを確認する
+func TestFileListCharClassAndFolders(t *testing.T) {
+	dir := t.TempDir()
+	got := runIn(t, dir, `"sub"のフォルダ作成
+"photo;backup"のフォルダ作成
+"other"のフォルダ作成
+「a」を"sub/file1.txt"に保存
+「b」を"sub/fileA.txt"に保存
+「c」を"sub/x.JPG"に保存
+「d」を"photo;backup/p.txt"に保存
+「e」を"sub/same.jpg"に保存
+「f」を"other/same.jpg"に保存
+"sub2"のフォルダ作成
+"sub3"のフォルダ作成
+「g」を"sub2/A.JPG"に保存
+「h」を"sub2/c.txt"に保存
+「i」を"sub3/_test.txt"に保存
+「j」を"photo;backup/1.txt"に保存
+A="sub/file[0-9]*.txt"のファイル列挙
+「文字クラス: {A}」と表示
+B="sub2/[ab]*.jpg;*.txt"のファイル列挙
+「複合: {B}」と表示
+C="photo;backup"のファイル列挙
+「セミコロン名: {C}」と表示
+D="sub/same.*;other/same.*"のファイル列挙
+「別フォルダ同名: {D}」と表示
+E="sub3/[A-z]*.txt"のファイル列挙
+「範囲維持: {E}」と表示
+F="photo;backup/*.txt"のファイル列挙
+「セミコロン付きフォルダ: {F}」と表示
+"sub4"のフォルダ作成
+「k」を"root4.txt"に保存
+「l」を"sub4/a.jpg"に保存
+G="sub4/*.jpg;./*.txt"のファイル列挙
+「明示カレント: {G}」と表示
+"sub5"のフォルダ作成
+「m」を"sub5/y.jpg"に保存
+「n」を"sub5/exact.txt"に保存
+「o」を"sub5/x.png"に保存
+H="sub5/*.jpg;exact.txt;*.png"のファイル列挙
+「途中の完全一致: {H}」と表示`)
+
+	want := strings.Join([]string{
+		"文字クラス: file1.txt",
+		"複合: A.JPG,c.txt",
+		"セミコロン名: 1.txt,p.txt",
+		"別フォルダ同名: same.jpg,same.jpg",
+		"範囲維持: _test.txt",
+		"セミコロン付きフォルダ: 1.txt,p.txt",
+		"明示カレント: a.jpg,root4.txt",
+		"途中の完全一致: exact.txt,x.png,y.jpg",
+	}, "\n")
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestPathCommands(t *testing.T) {
 	dir := t.TempDir()
 	got := runIn(t, dir, `「名前: {"/a/b/c.txt"のファイル名抽出}」と表示

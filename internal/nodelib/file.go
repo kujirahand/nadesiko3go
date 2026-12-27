@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/kujirahand/nadesiko3go/internal/deskutil"
 	"github.com/kujirahand/nadesiko3go/internal/stdlib"
@@ -336,24 +337,270 @@ func appendFile(_ stdlib.Context, a []value.Value) (value.Value, error) {
 	return value.Undefined(), nil
 }
 
-func listFiles(_ stdlib.Context, a []value.Value) (value.Value, error) {
-	pattern := str(a, 0)
-	dir, mask := pattern, ""
-	if strings.ContainsAny(filepath.Base(pattern), "*?") {
-		dir, mask = filepath.Dir(pattern), filepath.Base(pattern)
+// splitMasks は「*.jpg;*.png」のような「;」区切りのマスクを分割する。
+// 各要素は前後の空白を除き、空要素は捨てる。
+func splitMasks(s string) []string {
+	var masks []string
+	for _, m := range strings.Split(s, ";") {
+		if m = strings.TrimSpace(m); m != "" {
+			masks = append(masks, m)
+		}
 	}
-	entries, err := os.ReadDir(dir)
+	return masks
+}
+
+// compileMasks は『全ファイル列挙』用に、ワイルドカード（* ?）のマスク群を
+// 大小文字を区別せずファイル名全体に一致する正規表現へ変換する。
+func compileMasks(masks []string) *regexp.Regexp {
+	var reParts []string
+	for _, mp := range masks {
+		p := regexp.QuoteMeta(mp)
+		p = strings.ReplaceAll(p, `\*`, `.*`)
+		p = strings.ReplaceAll(p, `\?`, `.`)
+		reParts = append(reParts, p)
+	}
+	re, err := regexp.Compile("(?i)^(" + strings.Join(reParts, "|") + ")$")
 	if err != nil {
-		return value.Undefined(), fileError("読み込め", dir, err)
+		return nil
 	}
-	var names []string
-	for _, e := range entries {
-		if mask != "" {
-			if ok, _ := filepath.Match(mask, e.Name()); !ok {
+	return re
+}
+
+// splitListMasks は『ファイル列挙』用に入力を複数のパターンへ分割する。
+// 「;」は複数マスクの区切りだが、フォルダ名自体に「;」が含まれる場合があるため、
+// ワイルドカード（* ?）を含まない要素は一旦蓄積する。
+// ワイルドカードを含む要素が来たとき、蓄積と連結してよいのは、連結したパターンの
+// フォルダ部分に「;」が含まれ、かつそのフォルダが実在するディレクトリのときだけである
+// （曖昧な場合は実在するフォルダを優先する）。それ以外では蓄積した要素を
+// それぞれ独立したパターンとして確定し、ワイルドカード要素も独立したパターンにする。
+// 末尾に残った蓄積もそれぞれ独立したパターンとする。空要素は無視し、前後の空白は除く。
+func splitListMasks(s string) []string {
+	var patterns []string
+	var acc []string
+	add := func(p string) {
+		if p = strings.TrimSpace(p); p != "" {
+			patterns = append(patterns, p)
+		}
+	}
+	flushAcc := func() {
+		for _, p := range acc {
+			add(p)
+		}
+		acc = nil
+	}
+	for _, part := range strings.Split(s, ";") {
+		if strings.TrimSpace(part) == "" {
+			continue
+		}
+		if !strings.ContainsAny(part, "*?") {
+			acc = append(acc, part)
+			continue
+		}
+		if len(acc) > 0 {
+			joined := strings.TrimSpace(strings.Join(append(append([]string{}, acc...), part), ";"))
+			if dir := filepath.Dir(joined); strings.Contains(dir, ";") && isExistingDir(dir) {
+				add(joined)
+				acc = nil
 				continue
 			}
 		}
-		names = append(names, e.Name())
+		flushAcc()
+		add(part)
+	}
+	flushAcc()
+	return patterns
+}
+
+// isExistingDir は path が実在するディレクトリかどうかを返す。
+func isExistingDir(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.IsDir()
+}
+
+// foldEq は大小文字を区別せずに2つの文字が等しいかを返す。
+func foldEq(a, b rune) bool {
+	return a == b || unicode.ToLower(a) == unicode.ToLower(b) || unicode.ToUpper(a) == unicode.ToUpper(b)
+}
+
+// matchClassCI は mask[i]（「[」）から始まる文字クラスに r が所属するかを判定する。
+// 戻り値は（所属するか, クラスの次の位置, 書式が正しいか）。
+func matchClassCI(r rune, mask []rune, i int, unixEsc bool) (bool, int, bool) {
+	i++ // 「[」を読み飛ばす
+	negate := false
+	if i < len(mask) && mask[i] == '^' {
+		negate = true
+		i++
+	}
+	// 1文字を読む。Unixでは「\」で次の1文字をリテラルにする
+	readChar := func() (rune, bool) {
+		if i >= len(mask) {
+			return 0, false
+		}
+		c := mask[i]
+		if c == '\\' && unixEsc {
+			i++
+			if i >= len(mask) {
+				return 0, false
+			}
+			c = mask[i]
+		}
+		i++
+		return c, true
+	}
+	lr, ur := unicode.ToLower(r), unicode.ToUpper(r)
+	matched := false
+	first := true
+	for {
+		if i >= len(mask) {
+			return false, 0, false // クラスが閉じられていない
+		}
+		// 先頭（^の直後を含む）の「]」はリテラルとして扱う
+		if mask[i] == ']' && !first {
+			i++
+			break
+		}
+		first = false
+		lo, ok := readChar()
+		if !ok {
+			return false, 0, false
+		}
+		if i+1 < len(mask) && mask[i] == '-' && mask[i+1] != ']' {
+			i++
+			hi, ok := readChar()
+			if !ok {
+				return false, 0, false
+			}
+			if (lo <= r && r <= hi) ||
+				(lo <= lr && lr <= hi) ||
+				(lo <= ur && ur <= hi) {
+				matched = true
+			}
+		} else if foldEq(r, lo) {
+			matched = true
+		}
+	}
+	return matched != negate, i, true
+}
+
+// matchMaskCI は大小文字を区別しないファイル名マッチ。
+// 文字クラスの否定・範囲の意味を保つため filepath.Match ではなく自前で照合する。
+// 範囲は元の範囲 [lo, hi] を変えず、大小変換するのは対象文字側だけにする
+// （[A-z] の間の記号は範囲内、[0-Z] の外にある「_」は範囲外のまま保つため）。
+// 「\」エスケープは filepath.Match に合わせ Unix（区切りが '/'）でのみ有効とし、
+// 書式エラー（閉じられていないクラスや末尾の「\」）は不一致として扱う。
+// 名前はファイル名のみで区切り文字を含まない前提で、「*」は任意の文字列に一致する。
+func matchMaskCI(name, mask string) bool {
+	unixEsc := filepath.Separator == '/'
+	n, m := []rune(name), []rune(mask)
+	ni, mi := 0, 0
+	starMi, starNi := -1, 0
+	for ni < len(n) {
+		if mi < len(m) && m[mi] == '*' {
+			starMi, starNi = mi, ni
+			mi++
+			continue
+		}
+		matched, next := false, mi
+		if mi < len(m) {
+			switch c := m[mi]; {
+			case c == '?':
+				matched, next = true, mi+1
+			case c == '[':
+				ok, nx, valid := matchClassCI(n[ni], m, mi, unixEsc)
+				if !valid {
+					return false
+				}
+				matched, next = ok, nx
+			case c == '\\' && unixEsc:
+				if mi+1 >= len(m) {
+					return false
+				}
+				matched, next = foldEq(n[ni], m[mi+1]), mi+2
+			default:
+				matched, next = foldEq(n[ni], c), mi+1
+			}
+		}
+		if matched {
+			ni++
+			mi = next
+			continue
+		}
+		// 不一致なら、直前の「*」にもう1文字食わせてやり直す
+		if starMi < 0 {
+			return false
+		}
+		starNi++
+		ni, mi = starNi, starMi+1
+	}
+	for mi < len(m) && m[mi] == '*' {
+		mi++
+	}
+	return mi == len(m)
+}
+
+// listFiles は「dir/マスク」を「;」区切りで複数指定できる。
+// ワイルドカード（* ?）を含まない指定は従来どおり1つのフォルダ指定として扱い、
+// 分割もトリムもしない（「photo;backup」のようなフォルダ名を壊さないため）。
+// 要素はフォルダごとにまとめ、フォルダ1つにつき os.ReadDir は1回だけ呼ぶ。
+// 重複排除は「フォルダ＋ファイル名」単位で、同じフォルダ内で複数マスクに
+// 一致しても1件、別のフォルダの同名ファイルはそれぞれ返す。戻り値は名前のみで、
+// 名前順にソートするため同名が並ぶことがある。
+func listFiles(_ stdlib.Context, a []value.Value) (value.Value, error) {
+	input := str(a, 0)
+	patterns := []string{input}
+	if strings.ContainsAny(input, "*?") {
+		if p := splitListMasks(input); len(p) > 0 {
+			patterns = p
+		}
+	}
+	// 「sub/*.jpg;*.png」のように先頭要素だけにフォルダが付く形では、
+	// フォルダの付いていない後続の要素も同じフォルダのマスクとして扱う。
+	baseDir := ""
+	if first := patterns[0]; strings.ContainsAny(filepath.Base(first), "*?") {
+		baseDir = filepath.Dir(first)
+	}
+	// フォルダごとのマスク一覧（空のマスクは全件を表す）。出現順を保つ。
+	var dirs []string
+	masksByDir := map[string][]string{}
+	for i, pattern := range patterns {
+		dir, mask := pattern, ""
+		// フォルダ付きかどうかはOSのパス区切り規則に従って判定する
+		// （Unixではバックスラッシュはエスケープ文字でありフォルダ区切りではない）
+		// filepath.Split なら「./*.txt」の明示指定と「*.txt」を区別でき、
+		// Unixのバックスラッシュも区切りと誤判定しない
+		dirPart, _ := filepath.Split(pattern)
+		hasDir := dirPart != ""
+		if strings.ContainsAny(filepath.Base(pattern), "*?") {
+			dir, mask = filepath.Dir(pattern), filepath.Base(pattern)
+			if i > 0 && !hasDir && baseDir != "" {
+				dir = baseDir
+			}
+		} else if i > 0 && !hasDir && baseDir != "" {
+			// ワイルドカードの無い名前は、同じフォルダ内の名前として照合する
+			dir, mask = baseDir, pattern
+		}
+		key := filepath.Clean(dir)
+		if _, ok := masksByDir[key]; !ok {
+			dirs = append(dirs, dir)
+		}
+		masksByDir[key] = append(masksByDir[key], mask)
+	}
+	var names []string
+	for _, dir := range dirs {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return value.Undefined(), fileError("読み込め", dir, err)
+		}
+		masks := masksByDir[filepath.Clean(dir)]
+		for _, e := range entries {
+			// 1エントリは1フォルダにつき高々1回だけ追加する
+			for _, m := range masks {
+				if m == "" || matchMaskCI(e.Name(), m) {
+					names = append(names, e.Name())
+					break
+				}
+			}
+		}
 	}
 	sort.Strings(names)
 
@@ -372,21 +619,8 @@ func listAllFiles(_ stdlib.Context, a []value.Value) (value.Value, error) {
 	if strings.Contains(pattern, "*") {
 		basepath = filepath.Dir(pattern)
 		mask := filepath.Base(pattern)
-		// Convert wildcards like *.jpg;*.png into regex
-		maskPatterns := strings.Split(mask, ";")
-		var reParts []string
-		for _, mp := range maskPatterns {
-			p := regexp.QuoteMeta(strings.TrimSpace(mp))
-			p = strings.ReplaceAll(p, `\*`, `.*`)
-			p = strings.ReplaceAll(p, `\?`, `.`)
-			reParts = append(reParts, p)
-		}
-		reStr := "(?i)^(" + strings.Join(reParts, "|") + ")$"
-		var err error
-		matchRE, err = regexp.Compile(reStr)
-		if err != nil {
-			matchRE = nil
-		}
+		// *.jpg;*.png のような複数指定を、大小文字無視の正規表現にする
+		matchRE = compileMasks(splitMasks(mask))
 	}
 
 	var results []string

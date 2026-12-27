@@ -14,16 +14,21 @@ void gonakoFreeDialogResult(char *result);
 */
 import "C"
 
-import "unsafe"
+import (
+	"strings"
+	"unsafe"
+)
 
 // パネルの生成と runModal は AppKit の都合でメインスレッド専用だが、
 // filedialog_darwin.m 側がメインスレッド判定と main queue へのディスパッチを
 // 行うため、ここはバックグラウンド goroutine から呼んでよい。
 // パネルが閉じる（または取り消される）まで、呼び出した goroutine は待つ。
-func openFileDialogPlatform(defaultDir, extension string) (string, error) {
+//
+// 複数の拡張子は「.jpg;.png」の「;」区切り文字列で渡し、.m 側で分割する。
+func openFileDialogPlatform(defaultDir string, extensions []string) (string, error) {
 	cDefaultDir := C.CString(defaultDir)
 	defer C.free(unsafe.Pointer(cDefaultDir))
-	cExtension := C.CString(extension)
+	cExtension := C.CString(strings.Join(extensions, ";"))
 	defer C.free(unsafe.Pointer(cExtension))
 
 	return goStringAndFree(C.gonakoShowOpenPanel(cDefaultDir, cExtension)), nil
