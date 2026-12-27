@@ -1917,6 +1917,24 @@
     "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2FPDF%E3%82%BF%E3%82%A4%E3%83%88%E3%83%AB%E8%A8%AD%E5%AE%9A"
   },
   {
+    "name": "PDFテキスト抽出",
+    "type": "func",
+    "josi": [
+      [
+        "を"
+      ]
+    ],
+    "plugin": "gonako",
+    "category": "PDF",
+    "desc": "PDFファイルAに含まれるテキストを抽出して返す（フォントの文字コードによっては正確に復元できない場合があります）",
+    "template": "【S】をPDFテキスト抽出",
+    "yomi": "PDFてきすとちゅうしゅつ",
+    "file": "internal/pdflib/pdfops.go",
+    "line": 35,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/pdflib/pdfops.go#L35",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2FPDF%E3%83%86%E3%82%AD%E3%82%B9%E3%83%88%E6%8A%BD%E5%87%BA"
+  },
+  {
     "name": "PDFフォント設定",
     "type": "func",
     "josi": [
@@ -1972,6 +1990,31 @@
     "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2FPDF%E4%BF%9D%E5%AD%98"
   },
   {
+    "name": "PDF分割",
+    "type": "func",
+    "josi": [
+      [
+        "を"
+      ],
+      [
+        "で"
+      ],
+      [
+        "へ",
+        "に"
+      ]
+    ],
+    "plugin": "gonako",
+    "category": "PDF",
+    "desc": "PDFファイルAからページ範囲B(例:'1-3')を切り出して、ファイルCへ保存する",
+    "template": "【A】を【B】で【C】へPDF分割",
+    "yomi": "PDFぶんかつ",
+    "file": "internal/pdflib/pdfops.go",
+    "line": 32,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/pdflib/pdfops.go#L32",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2FPDF%E5%88%86%E5%89%B2"
+  },
+  {
     "name": "PDF切替",
     "type": "func",
     "josi": [
@@ -1989,6 +2032,24 @@
     "line": 61,
     "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/pdflib/pdflib.go#L61",
     "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2FPDF%E5%88%87%E6%9B%BF"
+  },
+  {
+    "name": "PDF差込",
+    "type": "func",
+    "josi": [
+      [
+        "を"
+      ]
+    ],
+    "plugin": "gonako",
+    "category": "PDF",
+    "desc": "辞書Aの指定(ファイル・保存先・文字列・ページ・位置・サイズ)でPDFへ文字を重ねて保存する",
+    "template": "【S】をPDF差込",
+    "yomi": "PDFさしこみ",
+    "file": "internal/pdflib/pdfops.go",
+    "line": 38,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/pdflib/pdfops.go#L38",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2FPDF%E5%B7%AE%E8%BE%BC"
   },
   {
     "name": "PDF文字描画",
@@ -2069,6 +2130,28 @@
     "line": 79,
     "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/pdflib/pdflib.go#L79",
     "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2FPDF%E7%9F%A9%E5%BD%A2%E6%8F%8F%E7%94%BB"
+  },
+  {
+    "name": "PDF結合",
+    "type": "func",
+    "josi": [
+      [
+        "を"
+      ],
+      [
+        "へ",
+        "に"
+      ]
+    ],
+    "plugin": "gonako",
+    "category": "PDF",
+    "desc": "PDFファイルの配列Aを結合して、ファイルBへ保存する",
+    "template": "【A】を【B】へPDF結合",
+    "yomi": "PDFけつごう",
+    "file": "internal/pdflib/pdfops.go",
+    "line": 29,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/pdflib/pdfops.go#L29",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2FPDF%E7%B5%90%E5%90%88"
   },
   {
     "name": "PDF線描画",
@@ -6253,6 +6336,31 @@
     "line": 203,
     "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/stdlib/string.go#L203",
     "docUrl": "https://nadesi.com/v3/doc/index.php?plugin_system%2F%E3%83%AA%E3%83%95%E3%83%AC%E3%82%A4%E3%83%B3"
+  },
+  {
+    "name": "ワード差込保存",
+    "type": "func",
+    "josi": [
+      [
+        "を"
+      ],
+      [
+        "で"
+      ],
+      [
+        "へ",
+        "に"
+      ]
+    ],
+    "plugin": "gonako",
+    "category": "Word",
+    "desc": "Wordテンプレート(.docx)Aの{{キー}}を辞書Bの値で置換して、ファイルCへ保存し、置換した件数を返す",
+    "template": "【A】を【B】で【C】へワード差込保存",
+    "yomi": "わーどさしこみほぞん",
+    "file": "internal/officelib/word.go",
+    "line": 23,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/officelib/word.go#L23",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2F%E3%83%AF%E3%83%BC%E3%83%89%E5%B7%AE%E8%BE%BC%E4%BF%9D%E5%AD%98"
   },
   {
     "name": "一時フォルダ作成",

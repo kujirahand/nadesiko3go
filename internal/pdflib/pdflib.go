@@ -42,7 +42,7 @@ func (p *Plugin) Impls() map[string]stdlib.Impl {
 }
 
 func (p *Plugin) commands() map[string]stdlib.Command {
-	return map[string]stdlib.Command{
+	cmds := map[string]stdlib.Command{
 		"PDF新規作成": { // @新規PDFドキュメントを作成してハンドルを返す // @PDFしんきさくせい
 			Fn: p.create,
 		},
@@ -80,6 +80,10 @@ func (p *Plugin) commands() map[string]stdlib.Command {
 			ReturnNone: true, Fn: p.close,
 		},
 	}
+	for name, c := range p.opCommands() {
+		cmds[name] = c
+	}
+	return cmds
 }
 
 func (p *Plugin) create(_ stdlib.Context, _ []value.Value) (value.Value, error) {

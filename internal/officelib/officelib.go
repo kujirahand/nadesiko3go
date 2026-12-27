@@ -52,7 +52,7 @@ func (p *Plugin) Impls() map[string]stdlib.Impl {
 }
 
 func (p *Plugin) commands() map[string]stdlib.Command {
-	return map[string]stdlib.Command{
+	cmds := map[string]stdlib.Command{
 		"エクセル新規ブック": { // @新規Excelブックオブジェクトを作成してハンドルを返す // @えくせるしんきぶっく
 			Fn: p.newBook,
 		},
@@ -114,6 +114,10 @@ func (p *Plugin) commands() map[string]stdlib.Command {
 			Josi: [][]string{{"を"}, {"に", "へ"}}, ReturnNone: true, Fn: p.setFontColor,
 		},
 	}
+	for name, c := range p.wordCommands() {
+		cmds[name] = c
+	}
+	return cmds
 }
 
 func (p *Plugin) newBook(_ stdlib.Context, _ []value.Value) (value.Value, error) {
