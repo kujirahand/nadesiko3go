@@ -59,10 +59,18 @@ static NSArray<NSString *> *gonakoAllowedFileTypes(const char *extension) {
     if (value == nil) {
         return nil;
     }
-    if ([value hasPrefix:@"."]) {
-        value = [value substringFromIndex:1];
+    // 「.jpg;.png」のように「;」区切りで複数の拡張子が渡される
+    NSMutableArray<NSString *> *types = [NSMutableArray array];
+    for (NSString *part in [value componentsSeparatedByString:@";"]) {
+        NSString *type = [part stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+        if ([type hasPrefix:@"."]) {
+            type = [type substringFromIndex:1];
+        }
+        if (type.length > 0 && ![types containsObject:type]) {
+            [types addObject:type];
+        }
     }
-    return value.length == 0 ? nil : @[value];
+    return types.count == 0 ? nil : types;
 }
 
 static char *gonakoCopyPath(NSURL *url) {
