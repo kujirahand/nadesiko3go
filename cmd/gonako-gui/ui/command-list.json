@@ -10718,6 +10718,54 @@
     "docUrl": "https://nadesi.com/v3/doc/index.php?plugin_system%2F%E8%A1%A8%E6%AD%A3%E8%A6%8F%E8%A1%A8%E7%8F%BE%E3%83%94%E3%83%83%E3%82%AF%E3%82%A2%E3%83%83%E3%83%97"
   },
   {
+    "name": "表グループ集計",
+    "type": "func",
+    "josi": [
+      [
+        "の"
+      ],
+      [
+        "で"
+      ],
+      [
+        "を"
+      ]
+    ],
+    "plugin": "plugin_system",
+    "category": "二次元配列処理",
+    "desc": "二次元配列Aをキー列でグループ化し、集計定義{出力列名:{「列」:列,「方法」:「合計|件数|平均|最大|最小」}}に従って集計して返す。数値にできないセルは件数を除き集計から除外する。",
+    "template": "【A】の【B】で【C】を表グループ集計",
+    "yomi": "ひょうぐるーぷしゅうけい",
+    "file": "internal/stdlib/array.go",
+    "line": 491,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/stdlib/array.go#L491",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?plugin_system%2F%E8%A1%A8%E3%82%B0%E3%83%AB%E3%83%BC%E3%83%97%E9%9B%86%E8%A8%88"
+  },
+  {
+    "name": "表結合",
+    "type": "func",
+    "josi": [
+      [
+        "と"
+      ],
+      [
+        "を"
+      ],
+      [
+        "で"
+      ]
+    ],
+    "plugin": "plugin_system",
+    "category": "二次元配列処理",
+    "desc": "二次元配列Aのキー列で二次元配列Bを引いて列を連結する(左結合)。Bに一致するキーがない行は空文字列で埋め、Bでキーが重複する場合は最初の行を使う。",
+    "template": "【A】と【B】を【C】で表結合",
+    "yomi": "ひょうけつごう",
+    "file": "internal/stdlib/array.go",
+    "line": 492,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/stdlib/array.go#L492",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?plugin_system%2F%E8%A1%A8%E7%B5%90%E5%90%88"
+  },
+  {
     "name": "表示",
     "type": "func",
     "josi": [

@@ -83,6 +83,7 @@ func TestEveryArrayCommandIsImplemented(t *testing.T) {
 		"表ソート", "表数値ソート", "表ピックアップ", "表完全一致ピックアップ", "表検索",
 		"表列数", "表行数", "表行列交換", "表右回転", "表重複削除", "表列取得",
 		"表列挿入", "表列削除", "表列合計", "表曖昧検索", "表正規表現ピックアップ",
+		"表グループ集計", "表結合",
 	}
 	for _, name := range names {
 		e, ok := r.Lookup(name)
