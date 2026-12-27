@@ -301,6 +301,8 @@ func ParserFuncList() lexer.FuncList {
 	addFunc("表列合計", [][]string{{"の"}, {"を", "で"}})
 	addFunc("表曖昧検索", [][]string{{"の"}, {"から"}, {"で"}, {"を"}})
 	addFunc("表正規表現ピックアップ", [][]string{{"の", "で"}, {"から"}, {"を"}})
+	addFunc("表グループ集計", [][]string{{"の"}, {"で"}, {"を"}})
+	addFunc("表結合", [][]string{{"と"}, {"を"}, {"で"}})
 
 	addFunc("辞書キー列挙", [][]string{{"の"}})
 	addFunc("ハッシュキー列挙", [][]string{{"の"}})

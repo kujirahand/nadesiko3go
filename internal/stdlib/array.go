@@ -488,6 +488,333 @@ func arrayImpls(m map[string]Impl) {
 		}
 		return value.ArrayValue(value.NewArray(rows...)), nil
 	}
+	m["表グループ集計"] = tableGroupAggregate
+	m["表結合"] = tableJoin
+}
+
+// aggSpec は表グループ集計の集計定義1件を表す。
+type aggSpec struct {
+	name   string
+	col    value.Value
+	hasCol bool
+	method string
+}
+
+// aggState は1グループ×1集計定義の逐次集計状態を表す。
+type aggState struct {
+	n   int // 数値にできたセルの件数
+	sum float64
+	max float64
+	min float64
+}
+
+// add は数値セルを1件取り込む。
+func (st *aggState) add(f float64) {
+	if st.n == 0 || f > st.max {
+		st.max = f
+	}
+	if st.n == 0 || f < st.min {
+		st.min = f
+	}
+	st.sum += f
+	st.n++
+}
+
+// result は集計方法に応じた結果を返す。件数は呼び出し側で扱う。
+// 数値セルが無いとき、合計は0、平均・最大・最小は空文字列になる。
+func (st *aggState) result(method string) value.Value {
+	switch method {
+	case "合計":
+		return value.Number(st.sum)
+	case "平均":
+		if st.n == 0 {
+			return value.String("")
+		}
+		return value.Number(st.sum / float64(st.n))
+	case "最大":
+		if st.n == 0 {
+			return value.String("")
+		}
+		return value.Number(st.max)
+	case "最小":
+		if st.n == 0 {
+			return value.String("")
+		}
+		return value.Number(st.min)
+	}
+	return value.String("")
+}
+
+// tableRowKind は行が辞書行か配列行かを返す。どちらでもなければ ok が false になる。
+func tableRowKind(row value.Value) (isDict, ok bool) {
+	if _, is := row.Dict(); is {
+		return true, true
+	}
+	if _, is := row.Array(); is {
+		return false, true
+	}
+	return false, false
+}
+
+// validateTableRows は表の各行が配列行か辞書行のどちらかにそろっているか検証する。
+// 空表は検証せず、先頭行が辞書行かどうかを返す。
+func validateTableRows(fn string, table *value.Array) (bool, error) {
+	if table.Len() == 0 {
+		return false, nil
+	}
+	first, _ := tableRowKind(table.Get(0))
+	for i := 0; i < table.Len(); i++ {
+		isDict, ok := tableRowKind(table.Get(i))
+		if !ok {
+			return false, errors.New("『" + fn + "』の各行は配列か辞書でなければなりません。")
+		}
+		if isDict != first {
+			return false, errors.New("『" + fn + "』の表の行に配列と辞書が混在しています。どちらかにそろえてください。")
+		}
+	}
+	return first, nil
+}
+
+// tableGroupAggregate は表をキー列でグループ化して集計する。
+// 行を1回だけ走査し、グループごとの状態を逐次更新する。
+func tableGroupAggregate(_ Context, a []value.Value) (value.Value, error) {
+	table, err := requireTable("表グループ集計", Arg(a, 0))
+	if err != nil {
+		return value.Undefined(), err
+	}
+	keyCol := Arg(a, 1)
+	def, ok := Arg(a, 2).Dict()
+	if !ok {
+		return value.Undefined(), errors.New("『表グループ集計』の集計定義には辞書を指定する必要があります。")
+	}
+	specs := make([]aggSpec, 0, def.Len())
+	for _, name := range def.Keys() {
+		v, _ := def.Get(name)
+		d, ok := v.Dict()
+		if !ok {
+			return value.Undefined(), errors.New("『表グループ集計』の集計定義『" + name + "』には辞書を指定する必要があります。")
+		}
+		sp := aggSpec{name: name}
+		mv, _ := d.Get("方法")
+		sp.method = value.ToString(mv)
+		switch sp.method {
+		case "合計", "件数", "平均", "最大", "最小":
+		default:
+			return value.Undefined(), errors.New("『表グループ集計』の集計定義『" + name + "』の方法『" + sp.method + "』は未対応です。")
+		}
+		if c, has := d.Get("列"); has {
+			sp.col, sp.hasCol = c, true
+		}
+		if !sp.hasCol && sp.method != "件数" {
+			return value.Undefined(), errors.New("『表グループ集計』の集計定義『" + name + "』には「列」が必要です。")
+		}
+		specs = append(specs, sp)
+	}
+	if table.Len() == 0 {
+		return value.ArrayValue(value.NewArray()), nil
+	}
+	dictRows, err := validateTableRows("表グループ集計", table)
+	if err != nil {
+		return value.Undefined(), err
+	}
+	if dictRows {
+		if keyCol.Kind() != value.KindString {
+			return value.Undefined(), errors.New("『表グループ集計』の辞書行ではキー列に列名を指定する必要があります。")
+		}
+		keyName := value.ToString(keyCol)
+		for _, sp := range specs {
+			if sp.name == keyName {
+				return value.Undefined(), errors.New("『表グループ集計』の集計定義『" + sp.name + "』がキー列と重複しています。")
+			}
+		}
+	}
+	// グループは最初に現れた順に並べる
+	type group struct {
+		key    value.Value
+		count  int
+		states []aggState
+	}
+	index := map[string]int{}
+	groups := []*group{}
+	for i := 0; i < table.Len(); i++ {
+		row := table.Get(i)
+		kv := tableCell(row, keyCol)
+		ks := value.ToString(kv)
+		gi, found := index[ks]
+		if !found {
+			gi = len(groups)
+			index[ks] = gi
+			groups = append(groups, &group{key: kv, states: make([]aggState, len(specs))})
+		}
+		g := groups[gi]
+		g.count++
+		for si, sp := range specs {
+			if sp.method == "件数" {
+				continue
+			}
+			// 数値にできないセルは合計・平均・最大・最小から除外する
+			f := value.ParseFloat(tableCell(row, sp.col))
+			if math.IsNaN(f) {
+				continue
+			}
+			g.states[si].add(f)
+		}
+	}
+	out := make([]value.Value, 0, len(groups))
+	for _, g := range groups {
+		results := make([]value.Value, len(specs))
+		for si, sp := range specs {
+			if sp.method == "件数" {
+				results[si] = value.Number(float64(g.count))
+			} else {
+				results[si] = g.states[si].result(sp.method)
+			}
+		}
+		if dictRows {
+			d := value.NewDict()
+			d.Set(value.ToString(keyCol), g.key)
+			for si, sp := range specs {
+				d.Set(sp.name, results[si])
+			}
+			out = append(out, value.DictValue(d))
+		} else {
+			row := append([]value.Value{g.key}, results...)
+			out = append(out, value.ArrayValue(value.NewArray(row...)))
+		}
+	}
+	return value.ArrayValue(value.NewArray(out...)), nil
+}
+
+// tableJoin は左表のキー列で右表を引いて列を連結する(左結合)。
+func tableJoin(_ Context, a []value.Value) (value.Value, error) {
+	left, err := requireTable("表結合", Arg(a, 0))
+	if err != nil {
+		return value.Undefined(), err
+	}
+	right, err := requireTable("表結合", Arg(a, 1))
+	if err != nil {
+		return value.Undefined(), err
+	}
+	keyCol := Arg(a, 2)
+	if left.Len() == 0 {
+		return value.ArrayValue(value.NewArray()), nil
+	}
+	leftDict, err := validateTableRows("表結合", left)
+	if err != nil {
+		return value.Undefined(), err
+	}
+	if right.Len() == 0 {
+		return cloneValue(Arg(a, 0)), nil
+	}
+	rightDict, err := validateTableRows("表結合", right)
+	if err != nil {
+		return value.Undefined(), err
+	}
+	if leftDict != rightDict {
+		return value.Undefined(), errors.New("『表結合』の左右の表は、配列行か辞書行のどちらかにそろえる必要があります。")
+	}
+	// 右表の索引。キーが重複する場合は最初の行を採用し、キーが無い行は対象にしない
+	index := map[string]value.Value{}
+	for i := 0; i < right.Len(); i++ {
+		row := right.Get(i)
+		kv := tableCell(row, keyCol)
+		if kv.Kind() == value.KindUndefined {
+			continue
+		}
+		ks := value.ToString(kv)
+		if _, found := index[ks]; !found {
+			index[ks] = row
+		}
+	}
+	// 左行のキーに対応する右行を探す。キーが無い左行は一致なしとする
+	lookup := func(row value.Value) (value.Value, bool) {
+		kv := tableCell(row, keyCol)
+		if kv.Kind() == value.KindUndefined {
+			return value.Undefined(), false
+		}
+		rr, found := index[value.ToString(kv)]
+		return rr, found
+	}
+	out := make([]value.Value, 0, left.Len())
+	if leftDict {
+		// 右表のキー列以外の列名を出現順に集める
+		keyName := value.ToString(keyCol)
+		seen := map[string]bool{}
+		rightKeys := []string{}
+		for i := 0; i < right.Len(); i++ {
+			rd, _ := right.Get(i).Dict()
+			for _, k := range rd.Keys() {
+				if k == keyName || seen[k] {
+					continue
+				}
+				seen[k] = true
+				rightKeys = append(rightKeys, k)
+			}
+		}
+		for i := 0; i < left.Len(); i++ {
+			ld, _ := left.Get(i).Dict()
+			merged := cloneValue(value.DictValue(ld))
+			md, _ := merged.Dict()
+			var rd *value.Dict
+			if rr, found := lookup(left.Get(i)); found {
+				rd, _ = rr.Dict()
+			}
+			for _, k := range rightKeys {
+				// 同名の列は左を優先する
+				if _, exists := md.Get(k); exists {
+					continue
+				}
+				if rd != nil {
+					if v, has := rd.Get(k); has {
+						md.Set(k, cloneValue(v))
+						continue
+					}
+				}
+				md.Set(k, value.String(""))
+			}
+			out = append(out, merged)
+		}
+		return value.ArrayValue(value.NewArray(out...)), nil
+	}
+	// 配列行: 右表の列数は最大行長で決め、キー列(列番号)を除く
+	width := 0
+	for i := 0; i < right.Len(); i++ {
+		rr, _ := right.Get(i).Array()
+		width = max(width, rr.Len())
+	}
+	skip, hasSkip := value.AsArrayIndex(keyCol)
+	rightCols := make([]int, 0, width)
+	for c := 0; c < width; c++ {
+		if hasSkip && c == skip {
+			continue
+		}
+		rightCols = append(rightCols, c)
+	}
+	for i := 0; i < left.Len(); i++ {
+		lr, _ := left.Get(i).Array()
+		row := make([]value.Value, 0, lr.Len()+len(rightCols))
+		for c := 0; c < lr.Len(); c++ {
+			row = append(row, joinCell(lr.Get(c)))
+		}
+		rr, found := lookup(left.Get(i))
+		for _, c := range rightCols {
+			if found {
+				row = append(row, joinCell(tableCell(rr, value.Number(float64(c)))))
+			} else {
+				row = append(row, value.String(""))
+			}
+		}
+		out = append(out, value.ArrayValue(value.NewArray(row...)))
+	}
+	return value.ArrayValue(value.NewArray(out...)), nil
+}
+
+// joinCell は表結合の出力セルを複製し、undefined は空文字列にする。
+func joinCell(v value.Value) value.Value {
+	if v.Kind() == value.KindUndefined {
+		return value.String("")
+	}
+	return cloneValue(v)
 }
 
 // spliceStartInt は JS の ToIntegerOrInfinity 相当の変換を行う。
