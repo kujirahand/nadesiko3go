@@ -78,6 +78,8 @@ type screenNode struct {
 
 	canvasFont      string
 	canvasTransform *canvasMatrix
+	// canvasStateStack は「キャンバス状態保存」で積んだ描画状態（後入れ先出し）。
+	canvasStateStack []canvasState
 }
 
 type eventBinding struct {

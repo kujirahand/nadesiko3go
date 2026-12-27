@@ -259,6 +259,16 @@ func (p *Plugin) commands() map[string]stdlib.Command {
 			ReturnNone: true,
 			Fn:         p.canvasDraw("キャンバス消去", "clear", 0),
 		},
+		"キャンバス状態保存": { // @キャンバスごとの描画状態（変換・線色・線太・塗色・フォント）を保存する // @きゃんばすじょうたいほぞん
+			Josi:       [][]string{{"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.canvasStateOp("キャンバス状態保存", false),
+		},
+		"キャンバス状態復元": { // @キャンバス状態保存で保存した描画状態を復元する // @きゃんばすじょうたいふくげん
+			Josi:       [][]string{{"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.canvasStateOp("キャンバス状態復元", true),
+		},
 		"画像作成": { // @URLを指定したimg要素を追加してハンドルを返す // @がぞうさくせい
 			Josi: [][]string{{"の", "から"}},
 			Fn:   p.cmdCreateImage,
