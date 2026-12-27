@@ -336,6 +336,15 @@ func ajaxFailure(ctx stdlib.Context, err error) (value.Value, error) {
 
 func netCommands(m map[string]stdlib.Command) {
 	client := &http.Client{Timeout: 30 * time.Second}
+	// ダウンロード用。大きなファイルを扱うため全体のタイムアウトは設定せず、
+	// 接続・TLS・応答ヘッダーの待ち時間だけを制限する。
+	downloadClient := &http.Client{Transport: &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+		ForceAttemptHTTP2:     true,
+	}}
 
 	// ajaxOptionValue は現在の『AJAXオプション』の実効値を返す。
 	//
@@ -370,6 +379,15 @@ func netCommands(m map[string]stdlib.Command) {
 		}
 		return ctx.SysVar("AJAXオプション")
 	}
+
+	m["ファイルダウンロード"] = stdlib.Command{Josi: [][]string{{"を", "から"}, {"に", "へ"}}, // @指定URLの内容をファイルへ直接ダウンロードして保存し、保存したバイト数を返す // @ふぁいるだうんろーど
+		Fn: func(ctx stdlib.Context, a []value.Value) (value.Value, error) {
+			n, err := downloadFile(ctx, downloadClient, ajaxOptionValue(ctx), str(a, 0), str(a, 1))
+			if err != nil {
+				return value.Undefined(), err
+			}
+			return value.Number(float64(n)), nil
+		}}
 
 	m["自分IPアドレス取得"] = stdlib.Command{Fn: func(_ stdlib.Context, _ []value.Value) (value.Value, error) {
 		addrs, err := net.InterfaceAddrs()
@@ -829,4 +847,175 @@ func parseJSONValue(dec *json.Decoder, tok json.Token) (value.Value, error) {
 		return value.Null(), nil
 	}
 	return value.Undefined(), nil
+}
+
+// downloadProgressStep は進捗コールバックを呼ぶ受信バイト数の間隔。
+const downloadProgressStep = 256 * 1024
+
+// downloadHeaders は『AJAXオプション』から headers 項目だけを取り出して検証する。
+// method・body など他の項目は本命令では使わないため、あってもエラーにしない。
+func downloadHeaders(optVal value.Value) (http.Header, string, bool, error) {
+	headers := make(http.Header)
+	switch optVal.Kind() {
+	case value.KindUndefined:
+		return headers, "", false, nil
+	case value.KindString:
+		if s, _ := optVal.String(); strings.TrimSpace(s) == "" {
+			return headers, "", false, nil
+		}
+		return nil, "", false, fmt.Errorf("AJAXオプションには辞書を指定してください")
+	}
+	d, ok := optVal.Dict()
+	if !ok {
+		return nil, "", false, fmt.Errorf("AJAXオプションには辞書を指定してください")
+	}
+	var hd *value.Dict
+	for _, key := range d.Keys() {
+		if strings.ToLower(key) != "headers" {
+			continue
+		}
+		if hd != nil {
+			return nil, "", false, fmt.Errorf("AJAXオプションの項目『%s』が重複しています", key)
+		}
+		item, _ := d.Get(key)
+		hd, ok = item.Dict()
+		if !ok {
+			return nil, "", false, fmt.Errorf("AJAXオプションのheadersには辞書を指定してください")
+		}
+	}
+	if hd == nil {
+		return headers, "", false, nil
+	}
+	host, hasHost := "", false
+	seen := make(map[string]bool)
+	for _, hk := range hd.Keys() {
+		hv, _ := hd.Get(hk)
+		lower := strings.ToLower(hk)
+		if seen[lower] {
+			return nil, "", false, fmt.Errorf("AJAXオプションのヘッダー『%s』が重複しています", hk)
+		}
+		seen[lower] = true
+		if !isHTTPToken(hk) {
+			return nil, "", false, fmt.Errorf("AJAXオプションのヘッダー名『%s』が不正です", hk)
+		}
+		switch hv.Kind() {
+		case value.KindString, value.KindNumber, value.KindBool:
+		default:
+			return nil, "", false, fmt.Errorf("AJAXオプションのヘッダー『%s』の値には文字列を指定してください", hk)
+		}
+		val := value.ToString(hv)
+		if !validHeaderValue(val) {
+			return nil, "", false, fmt.Errorf("AJAXオプションのヘッダー『%s』の値が不正です", hk)
+		}
+		switch lower {
+		case "host":
+			host, hasHost = val, true
+		case "content-length", "transfer-encoding":
+			return nil, "", false, fmt.Errorf("AJAXオプションのヘッダー『%s』は指定できません", hk)
+		default:
+			headers.Set(hk, val)
+		}
+	}
+	return headers, host, hasHost, nil
+}
+
+// downloadFile は rawURL の内容を dest へストリーミングで保存し、保存したバイト数を返す。
+// HTTP ステータスが 2xx でない場合は何も保存せずエラーにする。
+func downloadFile(ctx stdlib.Context, client *http.Client, optVal value.Value, rawURL, dest string) (int64, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return 0, fmt.Errorf("ダウンロードできるのはhttp/httpsのURLだけです")
+	}
+	headers, host, hasHost, err := downloadHeaders(optVal)
+	if err != nil {
+		return 0, err
+	}
+	req, err := http.NewRequest(http.MethodGet, rawURL, nil)
+	if err != nil {
+		return 0, err
+	}
+	for k, vs := range headers {
+		req.Header[k] = append([]string(nil), vs...)
+	}
+	if hasHost {
+		req.Host = host
+	}
+	// 共有クライアントは書き換えず、複製へリクエスト固有の CheckRedirect を差し込む。
+	rc := *client
+	rc.CheckRedirect = func(r *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("リダイレクトが10回を超えました")
+		}
+		// 別ホストへの転送では独自ヘッダーを渡さない。
+		if r.URL.Host != via[0].URL.Host {
+			for k := range headers {
+				r.Header.Del(k)
+			}
+		}
+		return nil
+	}
+	resp, err := rc.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return 0, fmt.Errorf("ダウンロードに失敗しました (HTTP %d)", resp.StatusCode)
+	}
+
+	cbFn, hasCb := toFunc(ctx, ctx.CommandState("__fileProcessCallback"))
+	ctx.SetCommandState("__fileProcessStop", value.Bool(false))
+	errStop := errors.New("ファイルダウンロードを強制停止しました")
+	total := resp.ContentLength
+	var done, reported int64
+	// reportedOnce は一度でも進捗を通知したかどうか。
+	reportedOnce := false
+	// report は現在の進捗を『対象』へ設定してコールバックを呼ぶ。
+	// コールバックの戻り値のエラーは reportProgress と同じく無視する。
+	report := func() {
+		reported = done
+		reportedOnce = true
+		reportProgress(ctx, cbFn, int(total), int(done))
+	}
+	err = writeFileAtomicFunc(dest, 0o644, func(w io.Writer) error {
+		buf := make([]byte, 32*1024)
+		for {
+			// 受信バイト数の集計・進捗通知・強制停止の確認をチャンクごとに行う。
+			if value.ToBool(ctx.CommandState("__fileProcessStop")) {
+				return errStop
+			}
+			n, rerr := resp.Body.Read(buf)
+			done += int64(n)
+			if hasCb && done-reported >= downloadProgressStep {
+				report()
+			}
+			if n > 0 {
+				if _, werr := w.Write(buf[:n]); werr != nil {
+					return werr
+				}
+			}
+			if rerr == io.EOF {
+				break
+			}
+			if rerr != nil {
+				return rerr
+			}
+		}
+		if value.ToBool(ctx.CommandState("__fileProcessStop")) {
+			return errStop
+		}
+		// 直前の通知と同じ値なら完了通知を重ねない（0バイトでも1回は通知する）。
+		if hasCb && (!reportedOnce || reported != done) {
+			report()
+			// 完了通知の中で強制停止された場合は保存を確定しない。
+			if value.ToBool(ctx.CommandState("__fileProcessStop")) {
+				return errStop
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("ダウンロードに失敗しました: %w", err)
+	}
+	return done, nil
 }

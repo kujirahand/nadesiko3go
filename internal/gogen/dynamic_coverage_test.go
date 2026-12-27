@@ -50,10 +50,11 @@ var sinkMethods = map[string]bool{
 // dynamicStateConsumers は「走査で検出されるが一覧には入れない」命令と
 // その理由 (対象の出所である保存側の命令)。
 var dynamicStateConsumers = map[string]string{
-	"ファイルコピー":   "『ファイル処理時』が CommandState へ保存したコールバックを copyMergeWithProgress 経由で消費するだけ",
-	"ファイル上書コピー": "同上",
-	"ファイル移動":    "『ファイル処理時』の保存コールバックを moveEntry → copyMergeWithProgress 経由で消費するだけ",
-	"ファイル上書移動":  "同上",
+	"ファイルコピー":    "『ファイル処理時』が CommandState へ保存したコールバックを copyMergeWithProgress 経由で消費するだけ",
+	"ファイル上書コピー":  "同上",
+	"ファイル移動":     "『ファイル処理時』の保存コールバックを moveEntry → copyMergeWithProgress 経由で消費するだけ",
+	"ファイル上書移動":   "同上",
+	"ファイルダウンロード": "『ファイル処理時』が CommandState へ保存したコールバックを downloadFile 経由で消費するだけ",
 }
 
 // dynamicUndetectable は「一覧にあるが走査では検出されない」命令と理由。

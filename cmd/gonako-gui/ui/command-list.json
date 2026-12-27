@@ -5560,6 +5560,29 @@
     "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2F%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB%E3%82%B3%E3%83%94%E3%83%BC%E6%99%82"
   },
   {
+    "name": "ファイルダウンロード",
+    "type": "func",
+    "josi": [
+      [
+        "を",
+        "から"
+      ],
+      [
+        "に",
+        "へ"
+      ]
+    ],
+    "plugin": "plugin_node",
+    "category": "ネットワーク",
+    "desc": "指定URLの内容をファイルへ直接ダウンロードして保存し、保存したバイト数を返す",
+    "template": "【A】を【B】にファイルダウンロード",
+    "yomi": "ふぁいるだうんろーど",
+    "file": "internal/nodelib/net.go",
+    "line": 383,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/nodelib/net.go#L383",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2F%E3%83%95%E3%82%A1%E3%82%A4%E3%83%AB%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89"
+  },
+  {
     "name": "ファイルサイズ取得",
     "type": "func",
     "josi": [
