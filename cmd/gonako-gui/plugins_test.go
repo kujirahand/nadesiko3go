@@ -12,7 +12,7 @@ func TestGUIPluginsList(t *testing.T) {
 	want := []string{
 		"*nodelib.Plugin", "*csvlib.Plugin", "*mathlib.Plugin", "*sqlitelib.Plugin",
 		"*officelib.Plugin", "*pdflib.Plugin", "*imagelib.Plugin", "*tomllib.Plugin",
-		"*inilib.Plugin", "*guilib.Plugin",
+		"*inilib.Plugin", "*maillib.Plugin", "*guilib.Plugin",
 	}
 	plugins := guiPlugins()
 	if len(plugins) != len(want) {

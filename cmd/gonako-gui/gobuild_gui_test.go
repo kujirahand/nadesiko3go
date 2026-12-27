@@ -86,7 +86,7 @@ func TestBuildWithGoMissingTools(t *testing.T) {
 // GUI用にだけ加わること、元の一覧が書き換わらないことを確かめる。
 func TestPluginsForGoBuild(t *testing.T) {
 	before := append([]string(nil), goBuildPlugins...)
-	want := []string{"nodelib", "csvlib", "mathlib", "tomllib", "inilib", "sqlitelib", "officelib", "pdflib", "imagelib"}
+	want := []string{"nodelib", "csvlib", "mathlib", "tomllib", "inilib", "sqlitelib", "officelib", "pdflib", "imagelib", "maillib"}
 	if !slices.Equal(before, want) {
 		t.Fatalf("Goビルドの既定プラグイン = %v, want %v", before, want)
 	}

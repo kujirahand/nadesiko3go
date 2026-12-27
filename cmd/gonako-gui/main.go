@@ -24,6 +24,7 @@ import (
 	"github.com/kujirahand/nadesiko3go/internal/guilib"
 	"github.com/kujirahand/nadesiko3go/internal/imagelib"
 	"github.com/kujirahand/nadesiko3go/internal/inilib"
+	"github.com/kujirahand/nadesiko3go/internal/maillib"
 	"github.com/kujirahand/nadesiko3go/internal/mathlib"
 	"github.com/kujirahand/nadesiko3go/internal/nodelib"
 	"github.com/kujirahand/nadesiko3go/internal/officelib"
@@ -54,7 +55,7 @@ func guiPluginsWith(guiPlugin *guilib.Plugin) []stdlib.Plugin {
 	images := wireCanvasImageSource(guiPlugin)
 	return []stdlib.Plugin{
 		nodelib.New(), csvlib.New(), mathlib.New(), sqlitelib.New(),
-		officelib.New(), pdflib.New(), images, tomllib.New(), inilib.New(), guiPlugin,
+		officelib.New(), pdflib.New(), images, tomllib.New(), inilib.New(), maillib.New(), guiPlugin,
 	}
 }
 
@@ -69,7 +70,7 @@ func wireCanvasImageSource(guiPlugin *guilib.Plugin) *imagelib.Plugin {
 func init() {
 	gui := guilib.New()
 	images := wireCanvasImageSource(gui)
-	vm.RegisterPlugin(sqlitelib.New(), officelib.New(), pdflib.New(), images, gui)
+	vm.RegisterPlugin(sqlitelib.New(), officelib.New(), pdflib.New(), images, maillib.New(), gui)
 }
 
 // RunResult is the JSON structure returned to JavaScript after execution.

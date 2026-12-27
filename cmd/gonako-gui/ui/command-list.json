@@ -6132,6 +6132,42 @@
     "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2F%E3%83%9E%E3%82%A4%E3%83%89%E3%82%AD%E3%83%A5%E3%83%A1%E3%83%B3%E3%83%88"
   },
   {
+    "name": "メール設定",
+    "type": "func",
+    "josi": [
+      [
+        "を"
+      ]
+    ],
+    "plugin": "gonako",
+    "category": "メール",
+    "desc": "SMTPサーバーの接続情報（ホスト・ポート・ユーザー・パスワード・差出人・暗号化）を辞書で設定する",
+    "template": "【S】をメール設定",
+    "yomi": "めーるせってい",
+    "file": "internal/maillib/maillib.go",
+    "line": 80,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/maillib/maillib.go#L80",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2F%E3%83%A1%E3%83%BC%E3%83%AB%E8%A8%AD%E5%AE%9A"
+  },
+  {
+    "name": "メール送信",
+    "type": "func",
+    "josi": [
+      [
+        "を"
+      ]
+    ],
+    "plugin": "gonako",
+    "category": "メール",
+    "desc": "辞書で指定した宛先・件名・本文・添付ファイルのメールをSMTPで送信する",
+    "template": "【S】をメール送信",
+    "yomi": "めーるそうしん",
+    "file": "internal/maillib/maillib.go",
+    "line": 83,
+    "url": "https://github.com/kujirahand/nadesiko3go/blob/master/internal/maillib/maillib.go#L83",
+    "docUrl": "https://nadesi.com/v3/doc/index.php?gonako%2F%E3%83%A1%E3%83%BC%E3%83%AB%E9%80%81%E4%BF%A1"
+  },
+  {
     "name": "モジュール一覧取得",
     "type": "func",
     "josi": null,
