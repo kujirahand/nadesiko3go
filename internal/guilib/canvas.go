@@ -201,6 +201,69 @@ func (a canvasMatrix) multiply(b canvasMatrix) canvasMatrix {
 	}
 }
 
+// canvasState は「キャンバス状態保存」が積む描画状態のスナップショット。
+// transform はポインタを共有せず、値コピーを別に持つ。
+type canvasState struct {
+	transform   *canvasMatrix
+	strokeWidth float64
+	strokeColor string
+	fillColor   string
+	font        string
+}
+
+// copyCanvasMatrix は行列を値コピーする（nil はそのまま nil）。
+func copyCanvasMatrix(m *canvasMatrix) *canvasMatrix {
+	if m == nil {
+		return nil
+	}
+	c := *m
+	return &c
+}
+
+// canvasStateOp はキャンバス状態の保存（save）と復元（restore）を行う。
+func (p *Plugin) canvasStateOp(name string, restore bool) stdlib.Impl {
+	return func(_ stdlib.Context, args []value.Value) (value.Value, error) {
+		h, err := handleValue(stdlib.Arg(args, 0))
+		if err != nil {
+			return value.Undefined(), err
+		}
+		p.screen.mu.Lock()
+		defer p.screen.mu.Unlock()
+		node, err := p.screen.node(h, name)
+		if err != nil {
+			return value.Undefined(), err
+		}
+		if node.tag != "canvas" {
+			return value.Undefined(), fmt.Errorf("『%s』にはcanvasのハンドルを指定してください。", name)
+		}
+		if !restore {
+			node.canvasStateStack = append(node.canvasStateStack, canvasState{
+				transform:   copyCanvasMatrix(node.canvasTransform),
+				strokeWidth: node.strokeWidth,
+				strokeColor: node.strokeColor,
+				fillColor:   node.fillColor,
+				font:        node.canvasFont,
+			})
+			return value.Undefined(), nil
+		}
+		// 空のときは何もしない（Canvas 2D の restore() と同じ）。
+		n := len(node.canvasStateStack)
+		if n == 0 {
+			return value.Undefined(), nil
+		}
+		s := node.canvasStateStack[n-1]
+		// 切り詰める前にゼロクリアし、背後配列に行列を残さない。
+		node.canvasStateStack[n-1] = canvasState{}
+		node.canvasStateStack = node.canvasStateStack[:n-1]
+		node.canvasTransform = copyCanvasMatrix(s.transform)
+		node.strokeWidth = s.strokeWidth
+		node.strokeColor = s.strokeColor
+		node.fillColor = s.fillColor
+		node.canvasFont = s.font
+		return value.Undefined(), nil
+	}
+}
+
 func (p *Plugin) canvasSetTransform(name, action string) stdlib.Impl {
 	return func(_ stdlib.Context, args []value.Value) (value.Value, error) {
 		h, err := handleValue(stdlib.Arg(args, 0))
