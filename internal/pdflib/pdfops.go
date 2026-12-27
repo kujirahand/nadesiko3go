@@ -1,0 +1,580 @@
+package pdflib
+
+// 既存PDFファイルを操作する命令（結合・分割・テキスト抽出・文字の差し込み）。
+// 新規作成系の命令と違い、ドキュメントハンドルは使わずファイルパスで直接操作する。
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"github.com/kujirahand/nadesiko3go/internal/stdlib"
+	"github.com/kujirahand/nadesiko3go/internal/value"
+	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
+)
+
+func (p *Plugin) opCommands() map[string]stdlib.Command {
+	return map[string]stdlib.Command{
+		"PDF結合": { // @PDFファイルの配列Aを結合して、ファイルBへ保存する // @PDFけつごう
+			Josi: [][]string{{"を"}, {"へ", "に"}}, ReturnNone: true, Fn: mergePDF,
+		},
+		"PDF分割": { // @PDFファイルAからページ範囲B(例:'1-3')を切り出して、ファイルCへ保存する // @PDFぶんかつ
+			Josi: [][]string{{"を"}, {"で"}, {"へ", "に"}}, Fn: splitPDF, ReturnNone: true,
+		},
+		"PDFテキスト抽出": { // @PDFファイルAに含まれるテキストを抽出して返す（フォントの文字コードによっては正確に復元できない場合があります） // @PDFてきすとちゅうしゅつ
+			Josi: [][]string{{"を"}}, Fn: extractPDFText,
+		},
+		"PDF差込": { // @辞書Aの指定(ファイル・保存先・文字列・ページ・位置・サイズ)でPDFへ文字を重ねて保存する // @PDFさしこみ
+			Josi: [][]string{{"を"}}, ReturnNone: true, Fn: stampPDF,
+		},
+	}
+}
+
+// pdfConf は pdfcpu の設定を返す。壊れ気味のPDFも扱えるよう Relaxed にする。
+func pdfConf() *model.Configuration {
+	conf := model.NewDefaultConfiguration()
+	conf.ValidationMode = model.ValidationRelaxed
+	return conf
+}
+
+func checkPDFExists(cmd, path string) error {
+	st, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%sで指定されたPDF『%s』が見つかりません", cmd, path)
+		}
+		return fmt.Errorf("%sで指定されたPDF『%s』を確認できません: %w", cmd, path, err)
+	}
+	if st.IsDir() {
+		return fmt.Errorf("%sでPDFファイルではなくフォルダが指定されています: 『%s』", cmd, path)
+	}
+	return nil
+}
+
+// sameFilePath は2つのパスが同じファイルを指すか(文字列一致または絶対パス化して一致)を返す。
+func sameFilePath(a, b string) bool {
+	if a == b {
+		return true
+	}
+	aa, err1 := filepath.Abs(a)
+	bb, err2 := filepath.Abs(b)
+	return err1 == nil && err2 == nil && aa == bb
+}
+
+// checkPDFDest は保存先が空でなく、入力のどれとも同じでないことを確認する。
+// pdfcpuは出力パスが空だと入力をインプレース更新するため、必ず事前に弾く。
+func checkPDFDest(cmd, out string, inputs ...string) error {
+	if strings.TrimSpace(out) == "" {
+		return fmt.Errorf("%sの保存先が空です", cmd)
+	}
+	for _, in := range inputs {
+		if sameFilePath(in, out) {
+			return fmt.Errorf("%sの保存先には入力と同じファイルを指定できません", cmd)
+		}
+	}
+	return nil
+}
+
+var pdfPageRangeRe = regexp.MustCompile(`^(\d+)(?:-(\d+))?$`)
+
+// parsePDFPageRanges は "1,3-5" 形式のページ範囲を検証し、pdfcpuの選択式の配列にする。
+func parsePDFPageRanges(spec string, pageCount int) ([]string, error) {
+	if strings.TrimSpace(spec) == "" {
+		return nil, errors.New("PDF分割のページ範囲が空です。'1-3' のように指定してください")
+	}
+	var pages []string
+	for _, s := range strings.Split(spec, ",") {
+		s = strings.TrimSpace(s)
+		m := pdfPageRangeRe.FindStringSubmatch(s)
+		if m == nil {
+			return nil, fmt.Errorf("PDF分割のページ範囲『%s』が不正です。'1-3' のように指定してください", s)
+		}
+		start, err := strconv.Atoi(m[1])
+		if err != nil || start < 1 {
+			return nil, fmt.Errorf("PDF分割のページ範囲『%s』の開始ページは1以上で指定してください", s)
+		}
+		end := start
+		if m[2] != "" {
+			if end, err = strconv.Atoi(m[2]); err != nil || end < start {
+				return nil, fmt.Errorf("PDF分割のページ範囲『%s』は開始ページ以上の終了ページを指定してください", s)
+			}
+		}
+		if end > pageCount {
+			return nil, fmt.Errorf("PDF分割のページ範囲『%s』が総ページ数(%d)を超えています", s, pageCount)
+		}
+		pages = append(pages, s)
+	}
+	return pages, nil
+}
+
+func mergePDF(_ stdlib.Context, args []value.Value) (value.Value, error) {
+	arr, ok := stdlib.Arg(args, 0).Array()
+	if !ok || arr.Len() < 2 {
+		return value.Undefined(), errors.New("PDF結合には2つ以上のPDFファイルを配列で指定してください")
+	}
+	files := make([]string, arr.Len())
+	for i := range files {
+		files[i] = value.ToString(arr.Get(i))
+		if err := checkPDFExists("PDF結合", files[i]); err != nil {
+			return value.Undefined(), err
+		}
+	}
+	out := value.ToString(stdlib.Arg(args, 1))
+	if err := checkPDFDest("PDF結合", out, files...); err != nil {
+		return value.Undefined(), err
+	}
+	if err := api.MergeCreateFile(context.Background(), files, out, false, pdfConf()); err != nil {
+		return value.Undefined(), fmt.Errorf("PDF『%s』を保存できません: %w", out, err)
+	}
+	return value.Undefined(), nil
+}
+
+func splitPDF(_ stdlib.Context, args []value.Value) (value.Value, error) {
+	in := value.ToString(stdlib.Arg(args, 0))
+	if err := checkPDFExists("PDF分割", in); err != nil {
+		return value.Undefined(), err
+	}
+	out := value.ToString(stdlib.Arg(args, 2))
+	if err := checkPDFDest("PDF分割", out, in); err != nil {
+		return value.Undefined(), err
+	}
+	total, err := api.PageCountFile(context.Background(), in)
+	if err != nil {
+		return value.Undefined(), fmt.Errorf("PDF分割: PDF『%s』のページ数を取得できません: %w", in, err)
+	}
+	// "1,3-5" のようなカンマ区切りは、pdfcpuの選択式1要素ずつに分ける
+	pages, err := parsePDFPageRanges(value.ToString(stdlib.Arg(args, 1)), total)
+	if err != nil {
+		return value.Undefined(), err
+	}
+	if err := api.TrimFile(context.Background(), in, out, pages, pdfConf()); err != nil {
+		return value.Undefined(), fmt.Errorf("PDF『%s』を保存できません: %w", out, err)
+	}
+	return value.Undefined(), nil
+}
+
+func extractPDFText(_ stdlib.Context, args []value.Value) (value.Value, error) {
+	in := value.ToString(stdlib.Arg(args, 0))
+	if err := checkPDFExists("PDFテキスト抽出", in); err != nil {
+		return value.Undefined(), err
+	}
+	f, err := os.Open(in)
+	if err != nil {
+		return value.Undefined(), fmt.Errorf("PDF『%s』を開けません: %w", in, err)
+	}
+	defer f.Close()
+	c := context.Background()
+	xctx, err := api.ReadValidateAndOptimize(c, f, pdfConf(), nil)
+	if err != nil {
+		return value.Undefined(), fmt.Errorf("PDFテキスト抽出: PDF『%s』を読み込めません: %w", in, err)
+	}
+	texts := make([]string, 0, xctx.PageCount)
+	for pageNr := 1; pageNr <= xctx.PageCount; pageNr++ {
+		var sb strings.Builder
+		r, err := pdfcpu.ExtractPageContent(c, xctx, pageNr)
+		if err != nil {
+			return value.Undefined(), fmt.Errorf("PDFテキスト抽出: PDF『%s』の%dページ目を読めません: %w", in, pageNr, err)
+		}
+		if r != nil {
+			data, err := io.ReadAll(r)
+			if err != nil {
+				return value.Undefined(), fmt.Errorf("PDFテキスト抽出: PDF『%s』の%dページ目を読めません: %w", in, pageNr, err)
+			}
+			pd, _, inh, err := xctx.PageDict(c, pageNr, true)
+			if err != nil {
+				return value.Undefined(), fmt.Errorf("PDFテキスト抽出: PDF『%s』の%dページ目の情報を取得できません: %w", in, pageNr, err)
+			}
+			// 有効なリソース辞書は継承属性を優先し、無ければページ辞書の Resources を使う
+			var res types.Dict
+			if inh != nil && inh.Resources != nil {
+				res = inh.Resources
+			} else if o, ok := pd.Find("Resources"); ok {
+				res, _ = xctx.XRefTable.DereferenceDict(o)
+			}
+			fx := &formExtractor{xt: xctx.XRefTable, active: map[string]bool{}}
+			sb.WriteString(fx.scan(data, res, 0))
+		}
+		texts = append(texts, sb.String())
+	}
+	return value.String(strings.Join(texts, "\n")), nil
+}
+
+// formExtractor はページのコンテンツから、描画(Do演算子)された Form XObject の
+// テキストを描画順に取り出す。pdfcpuのスタンプはForm XObjectとして書かれる。
+type formExtractor struct {
+	xt     *model.XRefTable
+	active map[string]bool // 処理中のForm(循環参照のガード)
+	count  int             // Form処理回数の累計
+}
+
+const (
+	maxFormDepth = 3
+	maxFormCount = 100
+)
+
+// scan はコンテンツ data を走査してテキストを返す。res はそのコンテンツの
+// リソース辞書で、Do演算子の名前解決に使う。
+func (e *formExtractor) scan(data []byte, res types.Dict, depth int) string {
+	return scanContentText(data, func(name string) string {
+		return e.form(res, name, depth+1)
+	})
+}
+
+func (e *formExtractor) form(res types.Dict, name string, depth int) string {
+	if depth > maxFormDepth || e.count >= maxFormCount || res == nil {
+		return ""
+	}
+	xo, ok := res.Find("XObject")
+	if !ok {
+		return ""
+	}
+	xd, err := e.xt.DereferenceDict(xo)
+	if err != nil || xd == nil {
+		return ""
+	}
+	raw, ok := xd.Find(name)
+	if !ok {
+		return ""
+	}
+	// 循環ガード用のキー。オブジェクトを特定できれば参照、できなければ名前と深さ
+	key := fmt.Sprintf("%s@%d", name, depth)
+	if ref, ok := raw.(types.IndirectRef); ok {
+		key = fmt.Sprintf("%d %d", ref.ObjectNumber, ref.GenerationNumber)
+	}
+	if e.active[key] {
+		return ""
+	}
+	obj, err := e.xt.Dereference(raw)
+	if err != nil || obj == nil {
+		return ""
+	}
+	var sd *types.StreamDict
+	switch v := obj.(type) {
+	case types.StreamDict:
+		sd = &v
+	case *types.StreamDict:
+		sd = v
+	}
+	if sd == nil || sd.Subtype() == nil || *sd.Subtype() != "Form" {
+		return ""
+	}
+	if err := sd.Decode(); err != nil {
+		return ""
+	}
+	e.count++
+	e.active[key] = true
+	defer delete(e.active, key)
+	// Form自身のResourcesを優先し、無ければ呼び出し元のものを引き継ぐ
+	childRes := res
+	if o, ok := sd.Dict.Find("Resources"); ok {
+		if d, err := e.xt.DereferenceDict(o); err == nil && d != nil {
+			childRes = d
+		}
+	}
+	return e.scan(sd.Content, childRes, depth)
+}
+
+func stampPDF(_ stdlib.Context, args []value.Value) (value.Value, error) {
+	d, ok := stdlib.Arg(args, 0).Dict()
+	if !ok {
+		return value.Undefined(), errors.New("PDF差込には辞書を指定してください")
+	}
+	str := func(key string) string {
+		v, _ := d.Get(key)
+		return value.ToString(v)
+	}
+	in, out, text := str("ファイル"), str("保存先"), str("文字列")
+	if in == "" || out == "" || text == "" {
+		return value.Undefined(), errors.New("PDF差込の辞書には『ファイル』『保存先』『文字列』が必要です")
+	}
+	if err := checkPDFExists("PDF差込", in); err != nil {
+		return value.Undefined(), err
+	}
+	if err := checkPDFDest("PDF差込", out, in); err != nil {
+		return value.Undefined(), err
+	}
+	// 標準フォント(Helvetica)で描くため、差し込めるのは英数字と一部の記号のみ。
+	// 日本語フォントの埋め込みは扱わない。
+	for _, r := range text {
+		if r > 0xFF {
+			return value.Undefined(), errors.New("PDF差込の文字列は英数字と一部の記号のみ対応しています")
+		}
+	}
+	size := 24
+	if v, ok := d.Get("サイズ"); ok {
+		n, err := positiveInt(v)
+		if err != nil {
+			return value.Undefined(), errors.New("PDF差込のサイズは1以上の整数で指定してください")
+		}
+		size = n
+	}
+	// scale:1 abs で points を実寸にする(pdfcpuの既定は相対スケール)
+	desc := "fontname:Helvetica, points:" + strconv.Itoa(size) + ", scale:1 abs, rotation:0"
+	if v, ok := d.Get("位置"); ok {
+		pos, err := numbers(v, 2, "PDF差込の位置")
+		if err != nil {
+			return value.Undefined(), err
+		}
+		// pdfcpuのposは9方向のアンカー名のみ。左下を基点にoffsetで座標を指定する
+		desc += ", pos:bl, offset:" + strconv.FormatFloat(pos[0], 'f', -1, 64) + " " + strconv.FormatFloat(pos[1], 'f', -1, 64)
+	}
+	var pages []string
+	if v, ok := d.Get("ページ"); ok {
+		n, err := positiveInt(v)
+		if err != nil {
+			return value.Undefined(), errors.New("PDF差込のページは1以上の整数で指定してください")
+		}
+		pages = []string{strconv.Itoa(n)}
+	}
+	if err := api.AddTextWatermarksFile(context.Background(), in, out, pages, true, text, desc, pdfConf()); err != nil {
+		return value.Undefined(), fmt.Errorf("PDF『%s』を保存できません: %w", out, err)
+	}
+	return value.Undefined(), nil
+}
+
+// positiveInt は値を1以上の整数として解釈する(小数・数値でない文字列はエラー)。
+func positiveInt(v value.Value) (int, error) {
+	f, err := strconv.ParseFloat(strings.TrimSpace(value.ToString(v)), 64)
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) || f < 1 || f > math.MaxInt32 {
+		return 0, errors.New("1以上の整数ではありません")
+	}
+	return int(f), nil
+}
+
+// extractContentText は Do を扱わずにコンテンツのテキストを取り出す。
+func extractContentText(data []byte) string {
+	return scanContentText(data, nil)
+}
+
+// scanContentText はページのコンテンツストリームから、テキスト表示演算子
+// (Tj / TJ / ' / ") の文字列オペランドを取り出して連結する。
+// onDo が非nilなら、`/名前 Do` の位置でその戻り値(Form XObjectのテキスト)を挿入する。
+//
+// 限界: 文字列のバイト列をそのまま文字として解釈する。埋め込みフォントが
+// ToUnicode CMap で文字コードを割り当てている場合(日本語PDFの多く)は、
+// CMapを参照しないため正確に復元できない。標準フォントの英数字が主な対象。
+func scanContentText(data []byte, onDo func(name string) string) string {
+	var sb strings.Builder
+	lastName := ""       // 直近の名前オペランド(Doの対象)
+	var pending []string // 直近の演算子より前に現れた文字列オペランド
+	inArray := false
+	newline := func() {
+		if sb.Len() > 0 && !strings.HasSuffix(sb.String(), "\n") {
+			sb.WriteByte('\n')
+		}
+	}
+	isSpace := func(c byte) bool {
+		return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f' || c == 0
+	}
+	isDelim := func(c byte) bool { return bytes.IndexByte([]byte("()<>[]{}/%"), c) >= 0 }
+	n := len(data)
+	for i := 0; i < n; {
+		c := data[i]
+		switch {
+		case isSpace(c):
+			i++
+		case c == '%':
+			for i < n && data[i] != '\n' && data[i] != '\r' {
+				i++
+			}
+		case c == '(':
+			s, next := readLiteralString(data, i)
+			pending = append(pending, decodePDFString(s))
+			i = next
+		case c == '<':
+			if i+1 < n && data[i+1] == '<' {
+				i += 2
+				continue
+			}
+			j := bytes.IndexByte(data[i:], '>')
+			if j < 0 {
+				i = n
+				continue
+			}
+			pending = append(pending, decodePDFString(decodeHexString(data[i+1:i+j])))
+			i += j + 1
+		case c == '[':
+			inArray = true
+			i++
+		case c == ']':
+			inArray = false
+			i++
+		case c == '/':
+			i++
+			start := i
+			for i < n && !isSpace(data[i]) && !isDelim(data[i]) {
+				i++
+			}
+			lastName = string(data[start:i])
+		case isDelim(c):
+			i++
+		default:
+			start := i
+			for i < n && !isSpace(data[i]) && !isDelim(data[i]) {
+				i++
+			}
+			tok := string(data[start:i])
+			if f, err := strconv.ParseFloat(tok, 64); err == nil {
+				// TJ配列内の大きな負のカーニングは単語間の空白とみなす
+				if inArray && f < -200 && len(pending) > 0 {
+					pending = append(pending, " ")
+				}
+				continue
+			}
+			switch tok {
+			case "Tj", "TJ":
+				sb.WriteString(strings.Join(pending, ""))
+			case "'", "\"":
+				newline()
+				sb.WriteString(strings.Join(pending, ""))
+			case "Td", "TD", "T*":
+				newline()
+			case "Do":
+				if onDo != nil && lastName != "" {
+					if t := onDo(lastName); t != "" {
+						newline()
+						sb.WriteString(t)
+						sb.WriteByte('\n')
+					}
+				}
+			case "BI": // インライン画像は読み飛ばす
+				if j := bytes.Index(data[i:], []byte("EI")); j >= 0 {
+					i += j + 2
+				} else {
+					i = n
+				}
+			}
+			pending = pending[:0]
+		}
+	}
+	return strings.TrimRight(sb.String(), "\n")
+}
+
+// readLiteralString は data[i]=='(' から始まるリテラル文字列を読み、
+// 復号済みのバイト列と次の位置を返す。
+func readLiteralString(data []byte, i int) ([]byte, int) {
+	var out []byte
+	depth := 0
+	n := len(data)
+	for i < n {
+		c := data[i]
+		i++
+		switch c {
+		case '(':
+			if depth > 0 {
+				out = append(out, c)
+			}
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return out, i
+			}
+			out = append(out, c)
+		case '\\':
+			if i >= n {
+				return out, i
+			}
+			e := data[i]
+			i++
+			switch e {
+			case 'n':
+				out = append(out, '\n')
+			case 'r':
+				out = append(out, '\r')
+			case 't':
+				out = append(out, '\t')
+			case 'b':
+				out = append(out, '\b')
+			case 'f':
+				out = append(out, '\f')
+			case '\r': // 行継続
+				if i < n && data[i] == '\n' {
+					i++
+				}
+			case '\n':
+			default:
+				if e >= '0' && e <= '7' {
+					v := int(e - '0')
+					for k := 0; k < 2 && i < n && data[i] >= '0' && data[i] <= '7'; k++ {
+						v = v*8 + int(data[i]-'0')
+						i++
+					}
+					out = append(out, byte(v))
+				} else {
+					out = append(out, e)
+				}
+			}
+		default:
+			out = append(out, c)
+		}
+	}
+	return out, i
+}
+
+func decodeHexString(h []byte) []byte {
+	var digits []byte
+	for _, c := range h {
+		switch {
+		case c >= '0' && c <= '9':
+			digits = append(digits, c-'0')
+		case c >= 'a' && c <= 'f':
+			digits = append(digits, c-'a'+10)
+		case c >= 'A' && c <= 'F':
+			digits = append(digits, c-'A'+10)
+		}
+	}
+	if len(digits)%2 == 1 {
+		digits = append(digits, 0)
+	}
+	out := make([]byte, len(digits)/2)
+	for i := range out {
+		out[i] = digits[2*i]<<4 | digits[2*i+1]
+	}
+	return out
+}
+
+// cp1252High は Windows-1252 の 0x80-0x9F の割り当て(未定義は0)。
+var cp1252High = [32]rune{
+	0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
+	0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178,
+}
+
+// decodePDFString は文字列オペランドのバイト列を文字列にする。
+// FE FF で始まれば UTF-16BE、UTF-8として妥当ならそのまま、
+// それ以外は Windows-1252 相当として扱う。
+func decodePDFString(b []byte) string {
+	if len(b) >= 2 && b[0] == 0xFE && b[1] == 0xFF {
+		b = b[2:]
+		u := make([]uint16, 0, len(b)/2)
+		for i := 0; i+1 < len(b); i += 2 {
+			u = append(u, uint16(b[i])<<8|uint16(b[i+1]))
+		}
+		return string(utf16.Decode(u))
+	}
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	rs := make([]rune, len(b))
+	for i, c := range b {
+		r := rune(c)
+		if c >= 0x80 && c <= 0x9F && cp1252High[c-0x80] != 0 {
+			r = cp1252High[c-0x80]
+		}
+		rs[i] = r
+	}
+	return string(rs)
+}

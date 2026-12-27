@@ -77,7 +77,9 @@ func pluginForFile(file string) string {
 var goOnlyGroup = map[string]string{
 	"internal/sqlitelib/sqlitelib.go": "SQLite",
 	"internal/officelib/officelib.go": "Excel",
+	"internal/officelib/word.go":      "Word",
 	"internal/pdflib/pdflib.go":       "PDF",
+	"internal/pdflib/pdfops.go":       "PDF",
 	"internal/imagelib/imagelib.go":   "画像",
 	"internal/guilib/guilib.go":       "GUI",
 	"internal/nodelib/clipboard.go":   "クリップボード",
