@@ -350,6 +350,12 @@ func ParserFuncList() lexer.FuncList {
 	for _, name := range []string{"時間加算", "日付加算", "日時加算"} {
 		addFunc(name, [][]string{{"に"}, {"を"}})
 	}
+	addFunc("営業日", [][]string{{"が"}})
+	addFunc("祝日", [][]string{{"が"}})
+	addFunc("営業日加算", [][]string{{"から"}, {"を"}})
+	addFunc("営業日減算", [][]string{{"から"}, {"を"}})
+	addFunc("月末取得", [][]string{{"の"}})
+	addFunc("祝日一覧取得", [][]string{{"の"}})
 	addFunc("正規表現マッチ", [][]string{{"を", "が"}, {"で", "に"}})
 	addFunc("正規表現抽出", [][]string{{"から", "を"}, {"で"}})
 	addFunc("正規表現置換", [][]string{{"の"}, {"を", "から"}, {"で", "に", "へ"}})

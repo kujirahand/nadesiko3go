@@ -75,6 +75,7 @@ func datetimeImpls(m map[string]Impl) {
 	m["時間加算"] = addTime
 	m["日付加算"] = addDate
 	m["日時加算"] = addDateTime
+	businessDateImpls(m)
 }
 
 func dayOffset(days int) Impl {
