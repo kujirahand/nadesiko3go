@@ -258,20 +258,41 @@ func (p *Parser) yCallFunc() *ast.Node {
 	// 関数の引数を取り出す
 	var args []*ast.Node
 	nullCount, valueCount := 0, 0
+	// 各引数が実値(argValue)・省略可能な未定義補完(argOmitted)・必須の欠落補完(argMissing)のどれか
+	var argKinds []int
+	// 省略可能な引数を持つ関数だけ、拾う前のスタックと各引数の元の位置を記録する
+	hasOptional := len(f.OptionalArgs) > 0
+	var stackSnapshot []*ast.Node
+	var argPos []int
+	if hasOptional {
+		stackSnapshot = append([]*ast.Node(nil), p.stack...)
+	}
 	for i := len(f.Josi) - 1; i >= 0; i-- {
 		for {
+			kind := argValue
 			// スタックから任意の助詞を持つ値を一つ取り出す。助詞がなければ末尾から得る。
 			popArg := p.popStack(f.Josi[i])
+			pos := -1
 			if popArg != nil {
 				valueCount++
-			} else if i < len(f.Josi)-1 || !f.IsVariableJosi {
+				if hasOptional {
+					pos = nodeIndex(stackSnapshot, popArg)
+				}
+			} else if f.IsVariableJosi && i == len(f.Josi)-1 {
+				// 可変長引数の最後の引数は、拾えなくなったらそこで打ち切る
+				break
+			} else if isOptionalArg(f, i) && funcObj == nil && !isFuncPointerArg(f, i) {
+				// 省略可能な引数は「それ」ではなく未定義で補う(不足エラーにも数えない)。
+				// 『には』の無名関数や関数ポインタ引数の補完は従来の経路を優先する。
+				popArg = undefinedArgNode(m)
+				kind = argOmitted
+			} else {
 				nullCount++
 				popArg = funcObj
-			} else {
-				break
+				kind = argMissing
 			}
-			// 参照渡しの引数なら func_pointer に変える
-			if popArg != nil && i < len(f.FuncPointers) && f.FuncPointers[i] != "" {
+			// 参照渡しの引数なら func_pointer に変える(未定義補完した引数は対象外)
+			if popArg != nil && kind != argOmitted && isFuncPointerArg(f, i) {
 				if popArg.Type == ast.Func {
 					popArg.Type = ast.FuncPointer
 				} else {
@@ -288,8 +309,26 @@ func (p *Parser) yCallFunc() *ast.Node {
 				popArg = &ast.Node{Type: ast.Word, Value: "それ", SourceMap: m, End: &m}
 			}
 			args = append([]*ast.Node{popArg}, args...)
+			if hasOptional {
+				argKinds = append([]int{kind}, argKinds...)
+				argPos = append([]int{pos}, argPos...)
+			}
 			if i < len(f.Josi)-1 || !f.IsVariableJosi {
 				break
+			}
+		}
+	}
+	if hasOptional && f.CompactArgs && canRepairArgs(f, funcObj != nil) && len(args) == len(f.Josi) {
+		// 詰め直し専用の印がある関数だけ、助詞を考慮して引数を修復する
+		// (助詞が重なる旧形式への対処と、外側の命令の引数を奪わない修復)
+		p.repairArgs(f, args, argKinds, argPos, stackSnapshot, m)
+		nullCount, valueCount = 0, 0
+		for _, k := range argKinds {
+			switch k {
+			case argMissing:
+				nullCount++
+			case argValue:
+				valueCount++
 			}
 		}
 	}

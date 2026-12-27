@@ -14,6 +14,10 @@ type Command struct {
 	Pure bool
 	// Variadic は可変長引数の命令かどうかです（FuncItem.IsVariableJosi）。
 	Variadic bool
+	// Optional は引数ごとの省略可否です（FuncItem.OptionalArgs）。
+	Optional []bool
+	// Compact は実値の引数を先頭から詰め直す対象かどうかです（FuncItem.CompactArgs）。
+	Compact bool
 	// Async は非同期命令かどうかです（FuncItem.AsyncFn）。
 	Async bool
 	// Fn は命令の実装です。
@@ -33,6 +37,8 @@ func AddCommands(list lexer.FuncList, commands map[string]Command, pure bool) {
 			Pure:           c.Pure || pure,
 			IsVariableJosi: c.Variadic,
 			AsyncFn:        c.Async,
+			OptionalArgs:   c.Optional,
+			CompactArgs:    c.Compact,
 		}
 	}
 }

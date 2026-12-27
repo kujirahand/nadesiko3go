@@ -20,7 +20,17 @@ type FuncItem struct {
 	// of arguments.
 	IsVariableJosi bool
 
-	VarNames     []string
+	// OptionalArgs は引数ごとの省略可否。trueの引数は、拾えなくても
+	// 変数「それ」ではなく未定義で補完され、引数不足エラーにも数えない。
+	// カッコ形式では、末尾に並ぶ省略可能な引数の個数を減らして呼べる。
+	OptionalArgs []bool
+
+	// CompactArgs は、実値の引数を先頭のスロットから詰め直す対象かを示す。
+	// 助詞が重なる旧形式(例: 『Sの ALGで』)を救うための専用の印で、
+	// OptionalArgs だけの関数は助詞で確定した位置を維持する。
+	CompactArgs bool
+
+	VarNames    []string
 	FuncPointers []string // 関数ポインタで受け取る引数名。それ以外は ""
 	IsExport     *bool    // nil はモジュールの既定値に従う
 

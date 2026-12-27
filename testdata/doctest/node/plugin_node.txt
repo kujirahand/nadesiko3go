@@ -80,6 +80,16 @@ R=TMPで"sub/test.txt"を相対パス展開
 }}}
 
 {{{#nako3
+「hello world」を「sha256」の「base64」でハッシュ値計算を表示
+### 表示結果: uU0nuZNNPgilLlLX2n2r+sSE7+N6U4DukIj3rOLvzek=
+}}}
+
+{{{#nako3
+「hello world」を「sha256」の「hex」でハッシュ値計算を表示
+### 表示結果: b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9
+}}}
+
+{{{#nako3
 (ハッシュ関数一覧取得の要素数 > 0)を表示
 ### 表示結果: true
 }}}

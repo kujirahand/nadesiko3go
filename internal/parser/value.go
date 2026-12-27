@@ -204,7 +204,11 @@ func (p *Parser) yValue() *ast.Node {
 		}
 		closeTok := p.get()
 		f := p.metaOf(nameTok)
+		args = padOptionalArgs(f, args, m)
 		if f != nil && len(f.Josi) != len(args) && !f.IsVariableJosi {
+			if min := requiredArgCount(f); min < len(f.Josi) {
+				p.failToken(fmt.Sprintf("関数『%s』で引数%d個が指定されましたが、%d～%d個の引数を指定してください。", funcName, len(args), min, len(f.Josi)), nameTok)
+			}
 			p.failToken(fmt.Sprintf("関数『%s』で引数%d個が指定されましたが、%d個の引数を指定してください。", funcName, len(args), len(f.Josi)), nameTok)
 		}
 		p.UsedFuncs[funcName] = true
