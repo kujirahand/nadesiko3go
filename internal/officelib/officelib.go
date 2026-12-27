@@ -10,6 +10,7 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -112,6 +113,42 @@ func (p *Plugin) commands() map[string]stdlib.Command {
 		},
 		"エクセル文字色設定": { // @指定セル位置の文字色を16進カラーコードで設定する // @えくせるもじしょくせってい
 			Josi: [][]string{{"を"}, {"に", "へ"}}, ReturnNone: true, Fn: p.setFontColor,
+		},
+		"エクセル数式設定": { // @指定セルへ数式（先頭の=は省略可）を設定する // @えくせるすうしきせってい
+			Josi: [][]string{{"へ", "に"}, {"を"}}, ReturnNone: true, Fn: p.setFormula,
+		},
+		"エクセル罫線設定": { // @指定範囲の四辺へ罫線（細線/太線/破線/点線/極太線/二重線）を引く // @えくせるけいせんせってい
+			Josi: [][]string{{"を"}, {"に", "へ"}}, ReturnNone: true, Fn: p.setBorder,
+		},
+		"エクセルセル結合": { // @指定範囲（例: 'A1:C1'）のセルを結合する // @えくせるせるけつごう
+			Josi: [][]string{{"を"}}, ReturnNone: true, Fn: p.mergeCells,
+		},
+		"エクセルセル結合解除": { // @指定範囲（例: 'A1:C1'）のセル結合を解除する // @えくせるせるけつごうかいじょ
+			Josi: [][]string{{"を"}}, ReturnNone: true, Fn: p.unmergeCells,
+		},
+		"エクセル行挿入": { // @指定行の位置へ空行を1行挿入する(複数行は繰り返し使う) // @えくせるぎょうそうにゅう
+			Josi: [][]string{{"を"}}, ReturnNone: true, Fn: p.insertRows,
+		},
+		"エクセル行削除": { // @指定行を1行削除する(複数行は繰り返し使う) // @えくせるぎょうさくじょ
+			Josi: [][]string{{"を"}}, ReturnNone: true, Fn: p.removeRows,
+		},
+		"エクセル列挿入": { // @指定列の位置へ空列を1列挿入する(列は'C'または3、複数列は繰り返し使う) // @えくせるれつそうにゅう
+			Josi: [][]string{{"を"}}, ReturnNone: true, Fn: p.insertCols,
+		},
+		"エクセル列削除": { // @指定列を1列削除する(列は'C'または3、複数列は繰り返し使う) // @えくせるれつさくじょ
+			Josi: [][]string{{"を"}}, ReturnNone: true, Fn: p.removeCols,
+		},
+		"エクセルシートコピー": { // @元のシートを新しい名前で複製し、複製したシートに注目して新シート名を返す // @えくせるしーとこぴー
+			Josi: [][]string{{"を"}, {"に", "へ"}}, Fn: p.copySheet,
+		},
+		"エクセルシート名変更": { // @シートの名前を変更する // @えくせるしーとめいへんこう
+			Josi: [][]string{{"を"}, {"に", "へ"}}, ReturnNone: true, Fn: p.renameSheet,
+		},
+		"エクセルフィルタ設定": { // @指定範囲（例: 'A1:C10'）にオートフィルタを設定する // @えくせるふぃるたせってい
+			Josi: [][]string{{"を"}}, ReturnNone: true, Fn: p.setFilter,
+		},
+		"エクセルウィンドウ枠固定": { // @指定セルの上と左を固定する(例: 'B2'で1行目とA列を固定) // @えくせるうぃんどうわくこてい
+			Josi: [][]string{{"を"}}, ReturnNone: true, Fn: p.freezePanes,
 		},
 	}
 }
@@ -308,10 +345,9 @@ func (p *Plugin) readCell(b *workbook, cell string) (value.Value, error) {
 	if err != nil {
 		return value.Undefined(), err
 	}
-	// gonakoが書いた数式セルは結果のキャッシュ値を持たないため、
-	// 計算して結果の型（数値/文字列）を判定する。計算に失敗したら
-	// 従来どおり空文字のセルとして返す。
-	if cellType == excelize.CellTypeFormula && s == "" {
+	// 数式セルのキャッシュ値は古い可能性があるため、常に計算して結果の
+	// 型（数値/文字列）を判定する。計算に失敗したら従来どおり返す。
+	if cellType == excelize.CellTypeFormula {
 		if calc, calcErr := b.file.CalcCellValue(b.sheet, cell, excelize.Options{RawCellValue: true}); calcErr == nil {
 			return formulaResult(calc), nil
 		}
@@ -431,6 +467,335 @@ func (p *Plugin) setColor(args []value.Value, background bool) (value.Value, err
 		end = ends[1]
 	}
 	return value.Undefined(), b.file.SetCellStyle(b.sheet, ends[0], end, styleID)
+}
+
+// setFormula は指定セルへ数式を設定する。先頭の「=」はあってもなくてもよい。
+// gonakoが書いた数式セルは結果のキャッシュ値を持たないため、読み戻し時の
+// エクセルセル取得は計算結果を返す（readCell の CalcCellValue フォールバック）。
+func (p *Plugin) setFormula(_ stdlib.Context, args []value.Value) (value.Value, error) {
+	b, err := p.currentSheet()
+	if err != nil {
+		return value.Undefined(), err
+	}
+	cell := strings.ToUpper(strings.TrimSpace(value.ToString(stdlib.Arg(args, 0))))
+	formula := strings.TrimPrefix(strings.TrimSpace(value.ToString(stdlib.Arg(args, 1))), "=")
+	if strings.TrimSpace(formula) == "" {
+		return value.Undefined(), errors.New("エクセル数式設定には数式を指定してください。")
+	}
+	return value.Undefined(), b.file.SetCellFormula(b.sheet, cell, formula)
+}
+
+// borderStyles は線種名からexcelizeの罫線スタイル番号への対応表。
+var borderStyles = map[string]int{
+	"細線": 1, "thin": 1,
+	"太線": 2, "medium": 2,
+	"破線": 3, "dashed": 3,
+	"点線": 4, "dotted": 4,
+	"極太線": 5, "thick": 5,
+	"二重線": 6, "double": 6,
+}
+
+// setBorder は範囲内の全セルの四辺へ黒の罫線を引く。
+// セルの既存スタイル（背景色・文字色など）は保持したまま罫線だけを設定する。
+func (p *Plugin) setBorder(_ stdlib.Context, args []value.Value) (value.Value, error) {
+	b, err := p.currentSheet()
+	if err != nil {
+		return value.Undefined(), err
+	}
+	rangeName := strings.ToUpper(strings.TrimSpace(value.ToString(stdlib.Arg(args, 0))))
+	kind := strings.TrimSpace(value.ToString(stdlib.Arg(args, 1)))
+	style, ok := borderStyles[strings.ToLower(kind)]
+	if !ok {
+		return value.Undefined(), fmt.Errorf("線種『%s』は細線・太線・破線・点線・極太線・二重線のいずれかで指定してください。", kind)
+	}
+	var borders []excelize.Border
+	for _, side := range []string{"left", "right", "top", "bottom"} {
+		borders = append(borders, excelize.Border{Type: side, Color: "000000", Style: style})
+	}
+	ends := strings.SplitN(rangeName, ":", 2)
+	end := ends[0]
+	if len(ends) == 2 {
+		end = ends[1]
+	}
+	c1, r1, err := excelize.CellNameToCoordinates(ends[0])
+	if err != nil {
+		return value.Undefined(), err
+	}
+	c2, r2, err := excelize.CellNameToCoordinates(end)
+	if err != nil {
+		return value.Undefined(), err
+	}
+	if c1 > c2 {
+		c1, c2 = c2, c1
+	}
+	if r1 > r2 {
+		r1, r2 = r2, r1
+	}
+	// 既存スタイル（背景色・文字色など）を残すため、セルごとに罫線だけ差し替える。
+	cache := map[int]int{} // 元のスタイルID → 罫線付きの新スタイルID
+	for r := r1; r <= r2; r++ {
+		for c := c1; c <= c2; c++ {
+			cell, err := excelize.CoordinatesToCellName(c, r)
+			if err != nil {
+				return value.Undefined(), err
+			}
+			oldID, err := b.file.GetCellStyle(b.sheet, cell)
+			if err != nil {
+				return value.Undefined(), err
+			}
+			newID, ok := cache[oldID]
+			if !ok {
+				ns := excelize.Style{}
+				if oldID != 0 {
+					old, err := b.file.GetStyle(oldID)
+					if err != nil {
+						return value.Undefined(), err
+					}
+					if old != nil {
+						ns = *old
+					}
+				}
+				ns.Border = borders
+				newID, err = b.file.NewStyle(&ns)
+				if err != nil {
+					return value.Undefined(), err
+				}
+				cache[oldID] = newID
+			}
+			if err := b.file.SetCellStyle(b.sheet, cell, cell, newID); err != nil {
+				return value.Undefined(), err
+			}
+		}
+	}
+	return value.Undefined(), nil
+}
+
+// splitCellRange は「A1:C1」形式の範囲を始点と終点へ分ける。
+// 要素数がちょうど2で、両端がセル名として正しい場合だけ受け付ける。
+func splitCellRange(name, cmd string) (string, string, error) {
+	ends := strings.Split(strings.ToUpper(strings.TrimSpace(name)), ":")
+	if len(ends) != 2 {
+		return "", "", fmt.Errorf("%sには『A1:C1』のように範囲を指定してください。", cmd)
+	}
+	for _, end := range ends {
+		if _, _, err := excelize.CellNameToCoordinates(end); err != nil {
+			return "", "", fmt.Errorf("%sには『A1:C1』のように範囲を指定してください。", cmd)
+		}
+	}
+	return ends[0], ends[1], nil
+}
+
+func (p *Plugin) mergeCells(_ stdlib.Context, args []value.Value) (value.Value, error) {
+	b, err := p.currentSheet()
+	if err != nil {
+		return value.Undefined(), err
+	}
+	from, to, err := splitCellRange(value.ToString(stdlib.Arg(args, 0)), "エクセルセル結合")
+	if err != nil {
+		return value.Undefined(), err
+	}
+	return value.Undefined(), b.file.MergeCell(b.sheet, from, to)
+}
+
+func (p *Plugin) unmergeCells(_ stdlib.Context, args []value.Value) (value.Value, error) {
+	b, err := p.currentSheet()
+	if err != nil {
+		return value.Undefined(), err
+	}
+	from, to, err := splitCellRange(value.ToString(stdlib.Arg(args, 0)), "エクセルセル結合解除")
+	if err != nil {
+		return value.Undefined(), err
+	}
+	return value.Undefined(), b.file.UnmergeCell(b.sheet, from, to)
+}
+
+// rowArg は行番号引数を読む。整数で1〜excelize.TotalRowsの範囲だけ受け付ける。
+func rowArg(args []value.Value, cmd string) (int, error) {
+	n := value.ToNumber(stdlib.Arg(args, 0))
+	if n != math.Trunc(n) {
+		return 0, fmt.Errorf("%sの行番号は整数で指定してください。", cmd)
+	}
+	if n < 1 || n > excelize.TotalRows {
+		return 0, fmt.Errorf("%sの行番号は1〜%dの範囲で指定してください。", cmd, excelize.TotalRows)
+	}
+	return int(n), nil
+}
+
+// colArg は列引数を読む。'C'のような列名でも3のような数値でもよい。
+func colArg(args []value.Value, cmd string) (string, error) {
+	v := stdlib.Arg(args, 0)
+	if v.Kind() == value.KindNumber {
+		n := value.ToNumber(v)
+		if n != math.Trunc(n) {
+			return "", fmt.Errorf("%sの列番号は整数で指定してください。", cmd)
+		}
+		if n < 1 || n > excelize.MaxColumns {
+			return "", fmt.Errorf("%sの列番号は1〜%dの範囲で指定してください。", cmd, excelize.MaxColumns)
+		}
+		col, err := excelize.ColumnNumberToName(int(n))
+		if err != nil {
+			return "", fmt.Errorf("%sの列の指定が正しくありません: %w", cmd, err)
+		}
+		return col, nil
+	}
+	col := strings.ToUpper(strings.TrimSpace(value.ToString(v)))
+	n, err := excelize.ColumnNameToNumber(col)
+	if err != nil || n > excelize.MaxColumns {
+		return "", fmt.Errorf("%sの列『%s』の指定が正しくありません。", cmd, col)
+	}
+	return col, nil
+}
+
+func (p *Plugin) insertRows(_ stdlib.Context, args []value.Value) (value.Value, error) {
+	const cmd = "エクセル行挿入"
+	b, err := p.currentSheet()
+	if err != nil {
+		return value.Undefined(), err
+	}
+	row, err := rowArg(args, cmd)
+	if err != nil {
+		return value.Undefined(), err
+	}
+	return value.Undefined(), b.file.InsertRows(b.sheet, row, 1)
+}
+
+func (p *Plugin) removeRows(_ stdlib.Context, args []value.Value) (value.Value, error) {
+	const cmd = "エクセル行削除"
+	b, err := p.currentSheet()
+	if err != nil {
+		return value.Undefined(), err
+	}
+	row, err := rowArg(args, cmd)
+	if err != nil {
+		return value.Undefined(), err
+	}
+	return value.Undefined(), b.file.RemoveRow(b.sheet, row)
+}
+
+func (p *Plugin) insertCols(_ stdlib.Context, args []value.Value) (value.Value, error) {
+	const cmd = "エクセル列挿入"
+	b, err := p.currentSheet()
+	if err != nil {
+		return value.Undefined(), err
+	}
+	col, err := colArg(args, cmd)
+	if err != nil {
+		return value.Undefined(), err
+	}
+	return value.Undefined(), b.file.InsertCols(b.sheet, col, 1)
+}
+
+func (p *Plugin) removeCols(_ stdlib.Context, args []value.Value) (value.Value, error) {
+	const cmd = "エクセル列削除"
+	b, err := p.currentSheet()
+	if err != nil {
+		return value.Undefined(), err
+	}
+	col, err := colArg(args, cmd)
+	if err != nil {
+		return value.Undefined(), err
+	}
+	return value.Undefined(), b.file.RemoveCol(b.sheet, col)
+}
+
+func (p *Plugin) copySheet(_ stdlib.Context, args []value.Value) (value.Value, error) {
+	b, err := p.current()
+	if err != nil {
+		return value.Undefined(), err
+	}
+	from := value.ToString(stdlib.Arg(args, 0))
+	to := value.ToString(stdlib.Arg(args, 1))
+	src, err := b.file.GetSheetIndex(from)
+	if err != nil || src < 0 {
+		return value.Undefined(), fmt.Errorf("Excelシート『%s』が見つかりません。", from)
+	}
+	if to == "" {
+		return value.Undefined(), errors.New("エクセルシートコピーには新しいシート名を指定してください。")
+	}
+	// NewSheet は同名シートがあってもエラーにならず既存を返すため、先に確認する
+	if idx, err := b.file.GetSheetIndex(to); err == nil && idx >= 0 {
+		return value.Undefined(), fmt.Errorf("Excelシート『%s』は既に存在します。", to)
+	}
+	dst, err := b.file.NewSheet(to)
+	if err != nil {
+		return value.Undefined(), err
+	}
+	if err := b.file.CopySheet(src, dst); err != nil {
+		_ = b.file.DeleteSheet(to)
+		return value.Undefined(), err
+	}
+	b.file.SetActiveSheet(dst)
+	b.sheet = to
+	return value.String(to), nil
+}
+
+func (p *Plugin) renameSheet(_ stdlib.Context, args []value.Value) (value.Value, error) {
+	b, err := p.current()
+	if err != nil {
+		return value.Undefined(), err
+	}
+	oldName := value.ToString(stdlib.Arg(args, 0))
+	newName := value.ToString(stdlib.Arg(args, 1))
+	oldIdx, err := b.file.GetSheetIndex(oldName)
+	if err != nil || oldIdx < 0 {
+		return value.Undefined(), fmt.Errorf("Excelシート『%s』が見つかりません。", oldName)
+	}
+	// 大文字小文字違いの指定でも正しく変更できるよう、正式名へ解決する
+	official := b.file.GetSheetName(oldIdx)
+	if idx, err := b.file.GetSheetIndex(newName); err == nil && idx >= 0 && idx != oldIdx {
+		return value.Undefined(), fmt.Errorf("Excelシート『%s』は既に存在します。", newName)
+	}
+	activeIdx, _ := b.file.GetSheetIndex(b.sheet)
+	if err := b.file.SetSheetName(official, newName); err != nil {
+		return value.Undefined(), err
+	}
+	if activeIdx == oldIdx {
+		b.sheet = newName
+	}
+	return value.Undefined(), nil
+}
+
+func (p *Plugin) setFilter(_ stdlib.Context, args []value.Value) (value.Value, error) {
+	b, err := p.currentSheet()
+	if err != nil {
+		return value.Undefined(), err
+	}
+	from, to, err := splitCellRange(value.ToString(stdlib.Arg(args, 0)), "エクセルフィルタ設定")
+	if err != nil {
+		return value.Undefined(), err
+	}
+	return value.Undefined(), b.file.AutoFilter(b.sheet, from+":"+to, nil)
+}
+
+// freezePanes は指定セルの上と左を固定する。「A1」を指定すると固定が解除される。
+func (p *Plugin) freezePanes(_ stdlib.Context, args []value.Value) (value.Value, error) {
+	b, err := p.currentSheet()
+	if err != nil {
+		return value.Undefined(), err
+	}
+	cell := strings.ToUpper(strings.TrimSpace(value.ToString(stdlib.Arg(args, 0))))
+	col, row, err := excelize.CellNameToCoordinates(cell)
+	if err != nil {
+		return value.Undefined(), err
+	}
+	if col == 1 && row == 1 {
+		return value.Undefined(), b.file.SetPanes(b.sheet, &excelize.Panes{})
+	}
+	// ActivePane は固定方向（行だけ・列だけ・両方）に合わせる
+	active := "bottomRight"
+	if col == 1 {
+		active = "bottomLeft"
+	} else if row == 1 {
+		active = "topRight"
+	}
+	panes := &excelize.Panes{
+		Freeze:      true,
+		XSplit:      col - 1,
+		YSplit:      row - 1,
+		TopLeftCell: cell,
+		ActivePane:  active,
+	}
+	return value.Undefined(), b.file.SetPanes(b.sheet, panes)
 }
 
 func (p *Plugin) current() (*workbook, error) {
