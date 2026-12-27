@@ -919,39 +919,6 @@ func downloadHeaders(optVal value.Value) (http.Header, string, bool, error) {
 	return headers, host, hasHost, nil
 }
 
-// downloadReader は受信バイト数の集計・進捗通知・強制停止の確認を行う Reader。
-type downloadReader struct {
-	r        io.Reader
-	ctx      stdlib.Context
-	cbFn     *value.Func
-	hasCb    bool
-	total    int64
-	done     int64
-	reported int64
-	// reportedOnce は一度でも進捗を通知したかどうか。
-	reportedOnce bool
-}
-
-func (d *downloadReader) Read(p []byte) (int, error) {
-	if value.ToBool(d.ctx.CommandState("__fileProcessStop")) {
-		return 0, errors.New("ファイルダウンロードを強制停止しました")
-	}
-	n, err := d.r.Read(p)
-	d.done += int64(n)
-	if d.hasCb && d.done-d.reported >= downloadProgressStep {
-		d.report()
-	}
-	return n, err
-}
-
-// report は現在の進捗を『対象』へ設定してコールバックを呼ぶ。
-// コールバックの戻り値のエラーは reportProgress と同じく無視する。
-func (d *downloadReader) report() {
-	d.reported = d.done
-	d.reportedOnce = true
-	reportProgress(d.ctx, d.cbFn, int(d.total), int(d.done))
-}
-
 // downloadFile は rawURL の内容を dest へストリーミングで保存し、保存したバイト数を返す。
 // HTTP ステータスが 2xx でない場合は何も保存せずエラーにする。
 func downloadFile(ctx stdlib.Context, client *http.Client, optVal value.Value, rawURL, dest string) (int64, error) {
@@ -999,17 +966,47 @@ func downloadFile(ctx stdlib.Context, client *http.Client, optVal value.Value, r
 	cbFn, hasCb := toFunc(ctx, ctx.CommandState("__fileProcessCallback"))
 	ctx.SetCommandState("__fileProcessStop", value.Bool(false))
 	errStop := errors.New("ファイルダウンロードを強制停止しました")
-	dr := &downloadReader{r: resp.Body, ctx: ctx, cbFn: cbFn, hasCb: hasCb, total: resp.ContentLength}
+	total := resp.ContentLength
+	var done, reported int64
+	// reportedOnce は一度でも進捗を通知したかどうか。
+	reportedOnce := false
+	// report は現在の進捗を『対象』へ設定してコールバックを呼ぶ。
+	// コールバックの戻り値のエラーは reportProgress と同じく無視する。
+	report := func() {
+		reported = done
+		reportedOnce = true
+		reportProgress(ctx, cbFn, int(total), int(done))
+	}
 	err = writeFileAtomicFunc(dest, 0o644, func(w io.Writer) error {
-		if _, err := io.Copy(w, dr); err != nil {
-			return err
+		buf := make([]byte, 32*1024)
+		for {
+			// 受信バイト数の集計・進捗通知・強制停止の確認をチャンクごとに行う。
+			if value.ToBool(ctx.CommandState("__fileProcessStop")) {
+				return errStop
+			}
+			n, rerr := resp.Body.Read(buf)
+			done += int64(n)
+			if hasCb && done-reported >= downloadProgressStep {
+				report()
+			}
+			if n > 0 {
+				if _, werr := w.Write(buf[:n]); werr != nil {
+					return werr
+				}
+			}
+			if rerr == io.EOF {
+				break
+			}
+			if rerr != nil {
+				return rerr
+			}
 		}
 		if value.ToBool(ctx.CommandState("__fileProcessStop")) {
 			return errStop
 		}
 		// 直前の通知と同じ値なら完了通知を重ねない（0バイトでも1回は通知する）。
-		if hasCb && (!dr.reportedOnce || dr.reported != dr.done) {
-			dr.report()
+		if hasCb && (!reportedOnce || reported != done) {
+			report()
 			// 完了通知の中で強制停止された場合は保存を確定しない。
 			if value.ToBool(ctx.CommandState("__fileProcessStop")) {
 				return errStop
@@ -1020,5 +1017,5 @@ func downloadFile(ctx stdlib.Context, client *http.Client, optVal value.Value, r
 	if err != nil {
 		return 0, fmt.Errorf("ダウンロードに失敗しました: %w", err)
 	}
-	return dr.done, nil
+	return done, nil
 }
