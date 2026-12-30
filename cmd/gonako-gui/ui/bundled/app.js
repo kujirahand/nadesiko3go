@@ -65,7 +65,28 @@ function values() {
 // ハンドラ内の『言う』がダイアログの応答を待つ一方、応答を返す画面は
 // この関数の戻りを待ち続け、ウィンドウごと固まる（#59）。
 // extra は payload へ足す専用フィールド（dropFiles: ドロップされたファイルの配列、key: 押されたキー名）。
+// mousemove は高頻度なので集約する。送信中の同じハンドルの mousemove は
+// 最新の引数だけ覚えて戻り、送信が終わったら最新分を1回だけ送る（中間の移動は捨てる）。
+const moveBusy = new Set();
+const movePending = new Map();
 async function send(h, n, extra) {
+  if (n !== 'mousemove') return sendNow(h, n, extra);
+  if (moveBusy.has(h)) {
+    movePending.set(h, [h, n, extra]);
+    return;
+  }
+  moveBusy.add(h);
+  try {
+    await sendNow(h, n, extra);
+  } finally {
+    moveBusy.delete(h);
+    const next = movePending.get(h);
+    movePending.delete(h);
+    if (next) send(...next);
+  }
+}
+
+async function sendNow(h, n, extra) {
   const err = document.getElementById('gonako-error');
   const raw = await window.startNakoEvent(state.runId, Number(h), n, { values: values(), ...(extra || {}) });
   const st = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -216,6 +237,16 @@ function apply(ops) {
           const typing = tag === 'input' || tag === 'textarea' || (x.target && x.target.isContentEditable);
           if (!typing && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(x.key)) x.preventDefault();
           send(o.handle, o.event, { key: x.key });
+          return;
+        }
+        if (['click', 'mousedown', 'mouseup', 'mousemove', 'mouseenter', 'mouseleave', 'wheel', 'dblclick', 'contextmenu'].includes(o.event)) {
+          // 右クリックはブラウザのメニューを出さず、ゲームなどで使えるようにする。
+          if (o.event === 'contextmenu') x.preventDefault();
+          // 座標は「ハンドラを登録した要素」の左上が原点（offsetX は子要素基準になるので使わない）。
+          const r = e.getBoundingClientRect();
+          // 押したボタンはボタン操作のあるイベントだけ送る（mousemove等の button は常に0で紛らわしい）。
+          const hasButton = ['mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu'].includes(o.event);
+          send(o.handle, o.event, { mouseX: x.clientX - r.left, mouseY: x.clientY - r.top, ...(hasButton ? { mouseButton: x.button } : {}), wheelDelta: x.deltaY || 0 });
           return;
         }
         send(o.handle, o.event);

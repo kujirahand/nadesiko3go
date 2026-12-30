@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -115,6 +116,29 @@ func TestGUIEventPayloadCarriesCheckedAndDropFiles(t *testing.T) {
 		}
 		if strings.Contains(source, "__gonako_drop_files") {
 			t.Fatalf("%s still uses the retired __gonako_drop_files key", asset)
+		}
+	}
+}
+
+// TestGUIEventPayloadCarriesMouseInfo は、マウスイベントの座標・ボタン・ホイール値が
+// 両アセットから届くことを確かめる。座標は登録先要素基準 (#657)。
+func TestGUIEventPayloadCarriesMouseInfo(t *testing.T) {
+	for _, asset := range []string{"app.js", "bundled/app.js"} {
+		source := readUIAsset(t, asset)
+		for _, required := range []string{
+			"mouseX:",
+			"getBoundingClientRect",
+			"mouseButton:",
+			"wheelDelta:",
+			"'contextmenu'",
+			"preventDefault",
+		} {
+			if !strings.Contains(source, required) {
+				t.Fatalf("%s is missing mouse payload contract %q", asset, required)
+			}
+		}
+		if !regexp.MustCompile(`=== 'contextmenu'\)\s*\w+\.preventDefault\(\)`).MatchString(source) {
+			t.Fatalf("%s does not preventDefault on contextmenu", asset)
 		}
 	}
 }

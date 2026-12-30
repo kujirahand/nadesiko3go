@@ -52,6 +52,14 @@ type EventPayload struct {
 	Values    map[string]EventField `json:"values,omitempty"`
 	DropFiles []string              `json:"dropFiles,omitempty"`
 	Key       string                `json:"key,omitempty"`
+	// マウス系イベントの情報。MouseX/Y はハンドラを登録した要素の左上を原点とする座標、
+	// MouseButton は JS の MouseEvent.button (0=左,1=中央,2=右)。ボタン操作のある
+	// イベントだけが送り、mousemove 等では nil (『押ボタン』を設定しない)。
+	// WheelDelta は wheel イベントの deltaY。
+	MouseX      float64 `json:"mouseX,omitempty"`
+	MouseY      float64 `json:"mouseY,omitempty"`
+	MouseButton *int    `json:"mouseButton,omitempty"`
+	WheelDelta  float64 `json:"wheelDelta,omitempty"`
 }
 
 type screenNode struct {
@@ -861,8 +869,40 @@ func (s *Screen) DispatchEvent(handle int, event string, payload EventPayload) e
 	if event == "keydown" {
 		binding.ctx.SetSysVar("押下キー", value.String(payload.Key))
 	}
+	if isMouseEvent(event) {
+		binding.ctx.SetSysVar("マウスX", value.Number(payload.MouseX))
+		binding.ctx.SetSysVar("マウスY", value.Number(payload.MouseY))
+		if payload.MouseButton != nil {
+			binding.ctx.SetSysVar("押ボタン", value.String(mouseButtonName(*payload.MouseButton)))
+		}
+		if event == "wheel" {
+			binding.ctx.SetSysVar("マウスホイール値", value.Number(payload.WheelDelta))
+		}
+	}
 	_, err := binding.ctx.CallFunc(binding.fn, nil)
 	return err
+}
+
+// isMouseEvent はマウス情報(座標・ボタン)を届けるイベントかどうかを返す。
+func isMouseEvent(event string) bool {
+	switch event {
+	case "click", "mousedown", "mouseup", "mousemove", "mouseenter", "mouseleave", "wheel", "dblclick", "contextmenu":
+		return true
+	}
+	return false
+}
+
+// mouseButtonName は MouseEvent.button の値を本家wnako3の『押したボタン』の文字列にする。
+func mouseButtonName(button int) string {
+	switch button {
+	case 0:
+		return "左"
+	case 1:
+		return "中央"
+	case 2:
+		return "右"
+	}
+	return ""
 }
 
 func eventName(event string) string {
@@ -875,6 +915,22 @@ func eventName(event string) string {
 		return "フォーム送信時"
 	case "keydown":
 		return "キー押下時"
+	case "mousedown":
+		return "マウス押時"
+	case "mouseup":
+		return "マウス離時"
+	case "mousemove":
+		return "マウス移動時"
+	case "mouseenter":
+		return "マウス入時"
+	case "mouseleave":
+		return "マウス出時"
+	case "wheel":
+		return "マウスホイール時"
+	case "dblclick":
+		return "ダブルクリック時"
+	case "contextmenu":
+		return "右クリック時"
 	default:
 		return "DOMイベント"
 	}
