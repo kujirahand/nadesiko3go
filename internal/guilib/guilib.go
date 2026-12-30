@@ -65,6 +65,10 @@ func NewWithScreenAndWindow(screen *Screen, windows WindowController) *Plugin {
 func (p *Plugin) FuncList() lexer.FuncList {
 	list := lexer.FuncList{}
 	list["ドロップファイル"] = &lexer.FuncItem{Name: "ドロップファイル", Type: "const", Value: value.ArrayValue(value.NewArray())} // @ウィンドウへドロップされたファイル一覧の変数です // @ドロップファイル
+	list["マウスX"] = &lexer.FuncItem{Name: "マウスX", Type: "const", Value: 0}                                          // @マウスイベント発生時の対象部品の左上を原点とするマウスのX座標です // @まうすX
+	list["マウスY"] = &lexer.FuncItem{Name: "マウスY", Type: "const", Value: 0}                                          // @マウスイベント発生時の対象部品の左上を原点とするマウスのY座標です // @まうすY
+	list["押ボタン"] = &lexer.FuncItem{Name: "押ボタン", Type: "const", Value: ""}                                         // @マウスイベントで押されたボタン(左/中央/右)を保持する変数です。プログラムでは『押したボタン』と書く // @おしぼたん
+	list["マウスホイール値"] = &lexer.FuncItem{Name: "マウスホイール値", Type: "const", Value: 0}                                  // @マウスホイールイベントの回転量です // @まうすほいーるち
 	list["フォーム値"] = &lexer.FuncItem{Name: "フォーム値", Type: "const", Value: ""}                                       // @フォームから取得した値を保持するシステム変数です // @フォームあたい
 	list["フォームチェック"] = &lexer.FuncItem{Name: "フォームチェック", Type: "const", Value: value.DictValue(value.NewDict())}   // @フォームのチェック状態を保持する辞書変数です // @フォームチェック
 	list["DOM親要素"] = &lexer.FuncItem{Name: "DOM親要素", Type: "const", Value: 0}                                      // @DOM操作の親要素番号を保持するシステム変数です // @DOMおやようそ
@@ -403,6 +407,81 @@ func (p *Plugin) commands() map[string]stdlib.Command {
 			Josi:       [][]string{{"で"}, {"を", "の"}},
 			ReturnNone: true,
 			Fn:         p.cmdOnKeyDown,
+		},
+		"マウス押時": { // @画面部品でマウスのボタンが押された時に実行する処理を登録する。座標は『マウスX』『マウスY』、ボタンは『押したボタン』で参照できる // @まうすおすとき
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnMouseDown,
+		},
+		"マウス押した時": { // @「マウス押時」の別名 // @まうすおしたとき
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnMouseDown,
+		},
+		"マウス離時": { // @画面部品でマウスのボタンが離された時に実行する処理を登録する。座標は『マウスX』『マウスY』、ボタンは『押したボタン』で参照できる // @まうすはなすとき
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnMouseUp,
+		},
+		"マウス離した時": { // @「マウス離時」の別名 // @まうすはなしたとき
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnMouseUp,
+		},
+		"マウス移動時": { // @画面部品の上でマウスが移動した時に実行する処理を登録する。座標は『マウスX』『マウスY』で参照できる // @まうすいどうとき
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnMouseMove,
+		},
+		"マウス移動した時": { // @「マウス移動時」の別名 // @まうすいどうしたとき
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnMouseMove,
+		},
+		"マウス入時": { // @画面部品にマウスが入った時に実行する処理を登録する。座標は『マウスX』『マウスY』で参照できる // @まうすはいるとき
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnMouseEnter,
+		},
+		"マウス入った時": { // @「マウス入時」の別名 // @まうすはいったとき
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnMouseEnter,
+		},
+		"マウス出時": { // @画面部品からマウスが出た時に実行する処理を登録する。座標は『マウスX』『マウスY』で参照できる // @まうすでるとき
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnMouseLeave,
+		},
+		"マウス出た時": { // @「マウス出時」の別名 // @まうすでたとき
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnMouseLeave,
+		},
+		"マウスホイール時": { // @画面部品の上でマウスホイールが回された時に実行する処理を登録する。回転量は『マウスホイール値』で参照できる // @まうすほいーるとき
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnWheel,
+		},
+		"ダブルクリック時": { // @画面部品がダブルクリックされた時に実行する処理を登録する。座標は『マウスX』『マウスY』で参照できる // @だぶるくりっくとき
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnDblClick,
+		},
+		"ダブルクリックした時": { // @「ダブルクリック時」の別名 // @だぶるくりっくしたとき
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnDblClick,
+		},
+		"右クリック時": { // @画面部品が右クリックされた時に実行する処理を登録する。ブラウザの右クリックメニューは表示しない // @みぎくりっくとき
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnContextMenu,
+		},
+		"右クリックした時": { // @「右クリック時」の別名 // @みぎくりっくしたとき
+			Josi:       [][]string{{"で"}, {"を", "の"}},
+			ReturnNone: true,
+			Fn:         p.cmdOnContextMenu,
 		},
 		"変更時": {
 			Josi:       [][]string{{"で"}, {"を", "の"}},
@@ -1168,6 +1247,38 @@ func (p *Plugin) cmdOnClick(ctx stdlib.Context, args []value.Value) (value.Value
 
 func (p *Plugin) cmdOnKeyDown(ctx stdlib.Context, args []value.Value) (value.Value, error) {
 	return p.bindEvent(ctx, args, "keydown")
+}
+
+func (p *Plugin) cmdOnMouseDown(ctx stdlib.Context, args []value.Value) (value.Value, error) {
+	return p.bindEvent(ctx, args, "mousedown")
+}
+
+func (p *Plugin) cmdOnMouseUp(ctx stdlib.Context, args []value.Value) (value.Value, error) {
+	return p.bindEvent(ctx, args, "mouseup")
+}
+
+func (p *Plugin) cmdOnMouseMove(ctx stdlib.Context, args []value.Value) (value.Value, error) {
+	return p.bindEvent(ctx, args, "mousemove")
+}
+
+func (p *Plugin) cmdOnMouseEnter(ctx stdlib.Context, args []value.Value) (value.Value, error) {
+	return p.bindEvent(ctx, args, "mouseenter")
+}
+
+func (p *Plugin) cmdOnMouseLeave(ctx stdlib.Context, args []value.Value) (value.Value, error) {
+	return p.bindEvent(ctx, args, "mouseleave")
+}
+
+func (p *Plugin) cmdOnWheel(ctx stdlib.Context, args []value.Value) (value.Value, error) {
+	return p.bindEvent(ctx, args, "wheel")
+}
+
+func (p *Plugin) cmdOnDblClick(ctx stdlib.Context, args []value.Value) (value.Value, error) {
+	return p.bindEvent(ctx, args, "dblclick")
+}
+
+func (p *Plugin) cmdOnContextMenu(ctx stdlib.Context, args []value.Value) (value.Value, error) {
+	return p.bindEvent(ctx, args, "contextmenu")
 }
 
 func (p *Plugin) cmdOnChange(ctx stdlib.Context, args []value.Value) (value.Value, error) {

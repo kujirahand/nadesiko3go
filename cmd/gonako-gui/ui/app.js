@@ -2805,7 +2805,28 @@ document.addEventListener('DOMContentLoaded', () => {
   // ダイアログの応答を待ち、その応答を返すこの関数はイベントの終了を
   // 待っている、という行き詰まりでウィンドウが固まっていた（#59）。
   // extra は payload へ足す専用フィールド（dropFiles: ドロップされたファイルの配列、key: 押されたキー名）。
+  // mousemove は高頻度なので集約する。送信中の同じハンドルの mousemove は
+  // 最新の引数だけ覚えて戻り、送信が終わったら最新分を1回だけ送る（中間の移動は捨てる）。
+  const guiMoveBusy = new Set();
+  const guiMovePending = new Map();
   async function sendGUIEvent(handle, eventName, extra) {
+    if (eventName !== 'mousemove') return sendGUIEventNow(handle, eventName, extra);
+    if (guiMoveBusy.has(handle)) {
+      guiMovePending.set(handle, [handle, eventName, extra]);
+      return;
+    }
+    guiMoveBusy.add(handle);
+    try {
+      await sendGUIEventNow(handle, eventName, extra);
+    } finally {
+      guiMoveBusy.delete(handle);
+      const next = guiMovePending.get(handle);
+      guiMovePending.delete(handle);
+      if (next) sendGUIEvent(...next);
+    }
+  }
+
+  async function sendGUIEventNow(handle, eventName, extra) {
     if (!activeGUIRunID || typeof window.startNakoEvent !== 'function') return;
     try {
       const started = parseBoundJSON(await window.startNakoEvent(
@@ -2971,6 +2992,16 @@ document.addEventListener('DOMContentLoaded', () => {
             const typing = tag === 'input' || tag === 'textarea' || (event.target && event.target.isContentEditable);
             if (!typing && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(event.key)) event.preventDefault();
             sendGUIEvent(op.handle, op.event, { key: event.key });
+            return;
+          }
+          if (['click', 'mousedown', 'mouseup', 'mousemove', 'mouseenter', 'mouseleave', 'wheel', 'dblclick', 'contextmenu'].includes(op.event)) {
+            // 右クリックはブラウザのメニューを出さず、ゲームなどで使えるようにする。
+            if (op.event === 'contextmenu') event.preventDefault();
+            // 座標は「ハンドラを登録した要素」の左上が原点（offsetX は子要素基準になるので使わない）。
+            const r = el.getBoundingClientRect();
+            // 押したボタンはボタン操作のあるイベントだけ送る（mousemove等の button は常に0で紛らわしい）。
+            const hasButton = ['mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu'].includes(op.event);
+            sendGUIEvent(op.handle, op.event, { mouseX: event.clientX - r.left, mouseY: event.clientY - r.top, ...(hasButton ? { mouseButton: event.button } : {}), wheelDelta: event.deltaY || 0 });
             return;
           }
           sendGUIEvent(op.handle, op.event);
