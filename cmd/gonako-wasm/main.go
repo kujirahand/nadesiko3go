@@ -200,7 +200,7 @@ func makeResult(h *wasmrt.Host, err error) map[string]any {
 }
 
 // browserDialog はブラウザの alert/confirm/prompt を使う。
-// Node.jsなどで関数が無ければ未対応として返し、命令側に『表示』へ切り替えさせる。
+// Node.jsなどで関数が無ければ未対応として返す。『言う』の内容は wasmrt.Host が OnPrint へ渡す。
 func browserDialog(kind, message string) (string, bool, bool, error) {
 	fn := js.Global().Get(kind)
 	if fn.Type() != js.TypeFunction {

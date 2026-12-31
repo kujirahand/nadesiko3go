@@ -26,8 +26,8 @@ type Host struct {
 	OnPrint func(line string)
 	// OnWrite は『連続無改行表示』などの改行しない出力を受け取ります。nil なら通知しません。
 	OnWrite func(s string)
-	// Dialog は『言う』などのダイアログ要求を受け取ります。nil なら未対応として扱い、
-	// 命令側が『表示』に切り替えます。
+	// Dialog は『言う』などのダイアログ要求を受け取ります。nil か未対応(supported=false)なら、
+	// 『言う』の内容は OnPrint へ渡します。
 	Dialog func(kind, message string) (answer string, accepted, supported bool, err error)
 	// CmdArgs はプログラムに渡す引数です。
 	CmdArgs []string
@@ -71,7 +71,14 @@ func (h *Host) ReadResource(string) ([]byte, bool) { return nil, false }
 
 func (h *Host) Now() time.Time { return time.Now() }
 
+// WriteLine は『言う』の代替出力など、『表示ログ』に残さない1行の出力を受け取ります。
+// vm が任意で呼びます。無いと改行込みで Write へ届き、OnWrite に流れてしまいます (#666)。
+func (h *Host) WriteLine(s string) { h.Print(s) }
+
 // ShowDialog は vm が任意で呼ぶダイアログの窓口です。
+//
+// 出せないときは必ず supported=false を返します。true を返すと、vm が代替出力の
+// 時間をダイアログの応答待ちとみなし、時計とタイマーをその分ずらします。
 func (h *Host) ShowDialog(kind, message string) (string, bool, bool, error) {
 	if h.Dialog == nil {
 		return "", false, false, nil
