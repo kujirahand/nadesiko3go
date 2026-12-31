@@ -59,9 +59,12 @@ Actions のランナーでビルドし、そのまま GitHub Releases へ届け�
 ```bash
 just homebrew-update              # Formula/Caskを生成するだけ（コミットしない）
 just homebrew-update "-push"      # 生成してコミット＆プッシュまで行う
-just homebrew-update "3.8.15 -push"
+just homebrew-update "-version 3.8.15 -push"
 just homebrew-check               # Tapが現在のバージョンに追随しているか検査する
 ```
+
+> 版番号と `-push` を一緒に指定するときは `-version` を付けてください。`"<VERSION> -push"` のように
+> 版番号を先に書くと、後ろの `-push` が無視され、プッシュされずに終わります。
 
 SHA-256は**GitHub Releasesにアップロード済みのZIPから算出**します。実際に配布される
 ファイルだけが正解であり、手元の `release/` を再ビルドするとハッシュがずれるためです。
@@ -123,7 +126,7 @@ just release-upload        # バージョンは internal/version/version.go か�
 OSごとに別マシンでビルドする場合は、各マシンで `just release-<OS>` → `just release-upload` を
 実行すると、全OSの成果物が1つのドラフトリリースに揃います。その場合は最後に
 `gh release edit <VERSION> --draft=false --latest` で公開し、Homebrew Tap は `-local` を付けずに
-`just homebrew-update "<VERSION> -push"` で更新してください（GitHub上のZIPからハッシュを算出）。
+`just homebrew-update "-version <VERSION> -push"` で更新してください（GitHub上のZIPからハッシュを算出）。
 
 ### 生成される主な成果物 (`release/`)
 

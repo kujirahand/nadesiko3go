@@ -220,7 +220,7 @@ version-update *args:
     {{go}} run ./scripts/version-update.go {{args}}
 
 # Homebrew Tapを更新する（公開済みリリースのSHA-256からFormula/Caskを生成）
-# 例: just homebrew-update 3.8.4 / just homebrew-update "3.8.4 -push"
+# 例: just homebrew-update 3.8.4 / just homebrew-update "-version 3.8.4 -push"
 homebrew-update *args:
     {{go}} run ./scripts/update-homebrew-tap.go {{args}}
 
