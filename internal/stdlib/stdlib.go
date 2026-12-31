@@ -77,6 +77,13 @@ type DialogContext interface {
 	ShowDialog(kind, message string) (answer string, accepted, supported bool, err error)
 }
 
+// LineWriterContext は『表示ログ』に残さずに1行を出力する任意の機能。
+// s に改行は含めない。行単位で出力を受け取る実行環境 (WebAssembly版の
+// onPrint) へ、改行しない出力と区別して渡すために使う (#666)。
+type LineWriterContext interface {
+	WriteLine(s string)
+}
+
 // GUIRequestContext は画面側で実行する処理の完了と結果を待つ任意の機能。
 // DOMオブジェクトは渡さず、要求と応答はJSON文字列などで表す。
 type GUIRequestContext interface {

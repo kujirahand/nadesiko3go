@@ -42,6 +42,16 @@ func (m *VM) Print(s string) {
 
 func (m *VM) Write(s string) { m.host.Write(s) }
 
+// WriteLine は『表示ログ』に残さずに1行を出力する。ホストが WriteLine を
+// 持たなければ、従来どおり改行を付けて Write へ渡す (#224, #666)。
+func (m *VM) WriteLine(s string) {
+	if h, ok := m.host.(interface{ WriteLine(s string) }); ok {
+		h.WriteLine(s)
+		return
+	}
+	m.host.Write(s + "\n")
+}
+
 func (m *VM) ReadLine() (string, error) { return m.host.ReadLine() }
 
 // ShowDialog forwards an optional HTML dialog request to GUI hosts. Keeping

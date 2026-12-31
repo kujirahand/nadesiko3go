@@ -2,7 +2,9 @@ package wasmrt
 
 import (
 	"errors"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/kujirahand/nadesiko3go/internal/errs"
 )
@@ -68,6 +70,40 @@ func TestSayFallbackNotifiesOnPrint(t *testing.T) {
 			}
 			if h.Output() != "やあ\n[]\n" {
 				t.Errorf("出力が違います: %q", h.Output())
+			}
+		})
+	}
+}
+
+// PR #670 レビュー: OnPrint の処理時間をダイアログの応答待ちとみなして、
+// プログラムの時計を進めないこと。『表示』と同じ扱いにする。
+func TestSayFallbackDoesNotAdvanceClock(t *testing.T) {
+	const wait = 100 * time.Millisecond
+	for _, line := range []string{"「対象」を表示。", "「対象」と言う。"} {
+		t.Run(line, func(t *testing.T) {
+			var printed []string
+			h := &Host{
+				Dialog: func(string, string) (string, bool, bool, error) { return "", false, false, nil },
+				OnPrint: func(s string) {
+					printed = append(printed, s)
+					if s == "対象" {
+						time.Sleep(wait)
+					}
+				},
+			}
+			code := "開始=システム時間ミリ秒。\n" + line + "\n(システム時間ミリ秒-開始)を表示。"
+			if err := Run(code, "", h); err != nil {
+				t.Fatal(err)
+			}
+			if len(printed) != 2 || printed[0] != "対象" {
+				t.Fatalf("OnPrintの内容が違います: %q", printed)
+			}
+			ms, err := strconv.ParseFloat(printed[1], 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ms >= float64(wait.Milliseconds()) {
+				t.Errorf("OnPrintの処理時間だけ時計が進みました: %vms", ms)
 			}
 		})
 	}
