@@ -1926,7 +1926,7 @@
     ],
     "plugin": "gonako",
     "category": "PDF",
-    "desc": "PDFファイルAに含まれるテキストを抽出して返す（フォントの文字コードによっては正確に復元できない場合があります）",
+    "desc": "PDFファイルAに含まれるテキストを抽出して返す（文字コードの変換表(ToUnicode)を持たないフォントの日本語などは、正確に復元できない場合があります）",
     "template": "【S】をPDFテキスト抽出",
     "yomi": "PDFてきすとちゅうしゅつ",
     "file": "internal/pdflib/pdfops.go",
