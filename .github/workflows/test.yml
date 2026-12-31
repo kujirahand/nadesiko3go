@@ -31,3 +31,27 @@ jobs:
 
       - name: Run release-script tests
         run: go test ./scripts/build-release.go ./scripts/build-release_test.go
+
+  # WebAssembly版をビルドし、Node.jsで実際に動かして確かめる (#666)。
+  # Go側のテストでは、JavaScriptとの橋渡し (cmd/gonako-wasm) を検証できない。
+  wasm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build WebAssembly
+        run: |
+          mkdir -p bin/wasm
+          GOOS=js GOARCH=wasm go build -trimpath -ldflags="-s -w" -o bin/wasm/gonako.wasm ./cmd/gonako-wasm
+          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" bin/wasm/
+
+      - name: Run WebAssembly smoke test
+        run: node scripts/wasm-smoke.mjs bin/wasm
