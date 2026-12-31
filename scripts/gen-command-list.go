@@ -75,18 +75,21 @@ func pluginForFile(file string) string {
 // goOnlyGroup は、本家(TS)に対応する命令が無いGo独自命令について、
 // 定義ファイルごとのグループ名を明示的に指定する。
 var goOnlyGroup = map[string]string{
-	"internal/sqlitelib/sqlitelib.go": "SQLite",
-	"internal/officelib/officelib.go": "Excel",
-	"internal/officelib/word.go":      "Word",
-	"internal/pdflib/pdflib.go":       "PDF",
-	"internal/pdflib/pdfops.go":       "PDF",
-	"internal/imagelib/imagelib.go":   "画像",
-	"internal/guilib/guilib.go":       "GUI",
-	"internal/nodelib/clipboard.go":   "クリップボード",
-	"internal/nodelib/key.go":         "キー操作",
-	"internal/nodelib/os.go":          "Nodeプロセス",
-	"internal/nodelib/file.go":        "ファイル入出力",
-	"internal/stdlib/string.go":       "文字列処理",
+	"internal/sqlitelib/sqlitelib.go":  "SQLite",
+	"internal/officelib/officelib.go":  "Excel",
+	"internal/officelib/word.go":       "Word",
+	"internal/pdflib/pdflib.go":        "PDF",
+	"internal/pdflib/pdfops.go":        "PDF",
+	"internal/imagelib/imagelib.go":    "画像",
+	"internal/guilib/guilib.go":        "GUI",
+	"internal/nodelib/clipboard.go":    "クリップボード",
+	"internal/nodelib/key.go":          "キー操作",
+	"internal/nodelib/os.go":           "Nodeプロセス",
+	"internal/nodelib/file.go":         "ファイル入出力",
+	"internal/nodelib/net.go":          "ネットワーク",
+	"internal/stdlib/string.go":        "文字列処理",
+	"internal/stdlib/array.go":         "二次元配列処理",
+	"internal/stdlib/business_date.go": "日時処理",
 }
 
 // groupDirFallback は goOnlyGroup に個別指定が無いファイルのための、

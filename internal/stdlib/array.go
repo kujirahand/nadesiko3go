@@ -488,8 +488,8 @@ func arrayImpls(m map[string]Impl) {
 		}
 		return value.ArrayValue(value.NewArray(rows...)), nil
 	}
-	m["表グループ集計"] = tableGroupAggregate
-	m["表結合"] = tableJoin
+	m["表グループ集計"] = tableGroupAggregate // @二次元配列Aをキー列でグループ化し、集計定義{出力列名:{「列」:列,「方法」:「合計|件数|平均|最大|最小」}}に従って集計して返す。数値にできないセルは件数を除き集計から除外する。 // @ひょうぐるーぷしゅうけい
+	m["表結合"] = tableJoin               // @二次元配列Aのキー列で二次元配列Bを引いて列を連結する(左結合)。Bに一致するキーがない行は空文字列で埋め、Bでキーが重複する場合は最初の行を使う。 // @ひょうけつごう
 }
 
 // aggSpec は表グループ集計の集計定義1件を表す。
