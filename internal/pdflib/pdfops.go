@@ -37,7 +37,7 @@ func (p *Plugin) opCommands() map[string]stdlib.Command {
 		"PDFテキスト抽出": { // @PDFファイルAに含まれるテキストを抽出して返す（文字コードの変換表(ToUnicode)を持たないフォントの日本語などは、正確に復元できない場合があります） // @PDFてきすとちゅうしゅつ
 			Josi: [][]string{{"を"}}, Fn: extractPDFText,
 		},
-		"PDF差込": { // @辞書Aの指定(ファイル・保存先・文字列・ページ・位置・サイズ)でPDFへ文字を重ねて保存する // @PDFさしこみ
+		"PDF差込": { // @辞書Aの指定(ファイル・保存先・文字列・フォント・ページ・位置・サイズ)でPDFへ文字を重ねて保存する // @PDFさしこみ
 			Josi: [][]string{{"を"}}, ReturnNone: true, Fn: stampPDF,
 		},
 	}
@@ -182,7 +182,7 @@ func extractPDFText(_ stdlib.Context, args []value.Value) (value.Value, error) {
 		return value.Undefined(), fmt.Errorf("PDFテキスト抽出: PDF『%s』を読み込めません: %w", in, err)
 	}
 	texts := make([]string, 0, xctx.PageCount)
-	fonts := &fontResolver{xt: xctx.XRefTable, cmaps: map[types.IndirectRef]*toUnicodeMap{}}
+	fonts := &fontResolver{xt: xctx.XRefTable, fonts: map[types.IndirectRef]*pdfFont{}, cmaps: map[types.IndirectRef]*toUnicodeMap{}}
 	for pageNr := 1; pageNr <= xctx.PageCount; pageNr++ {
 		var sb strings.Builder
 		r, err := pdfcpu.ExtractPageContent(c, xctx, pageNr)
@@ -206,7 +206,7 @@ func extractPDFText(_ stdlib.Context, args []value.Value) (value.Value, error) {
 				res, _ = xctx.XRefTable.DereferenceDict(o)
 			}
 			fx := &formExtractor{xt: xctx.XRefTable, fonts: fonts, active: map[string]bool{}}
-			sb.WriteString(fx.scan(data, res, nil, 0))
+			sb.WriteString(fx.scan(data, res, newTextState(), 0))
 		}
 		texts = append(texts, sb.String())
 	}
@@ -228,14 +228,14 @@ const (
 )
 
 // scan はコンテンツ data を走査してテキストを返す。res はそのコンテンツの
-// リソース辞書で、Do・Tf演算子の名前解決に使う。font は開始時点のフォント。
-func (e *formExtractor) scan(data []byte, res types.Dict, font *pdfFont, depth int) string {
-	return scanContentText(data, font,
+// リソース辞書で、Do・Tf演算子の名前解決に使う。gs は開始時点の状態。
+func (e *formExtractor) scan(data []byte, res types.Dict, gs textState, depth int) string {
+	return scanContentText(data, gs,
 		func(name string) *pdfFont { return e.fonts.font(res, name) },
-		func(name string, cur *pdfFont) string { return e.form(res, name, cur, depth+1) })
+		func(name string, cur textState) string { return e.form(res, name, cur, depth+1) })
 }
 
-func (e *formExtractor) form(res types.Dict, name string, font *pdfFont, depth int) string {
+func (e *formExtractor) form(res types.Dict, name string, gs textState, depth int) string {
 	if depth > maxFormDepth || e.count >= maxFormCount || res == nil {
 		return ""
 	}
@@ -286,7 +286,7 @@ func (e *formExtractor) form(res types.Dict, name string, font *pdfFont, depth i
 			childRes = d
 		}
 	}
-	return e.scan(sd.Content, childRes, font, depth)
+	return e.scan(sd.Content, childRes, gs, depth)
 }
 
 func stampPDF(_ stdlib.Context, args []value.Value) (value.Value, error) {
@@ -295,7 +295,10 @@ func stampPDF(_ stdlib.Context, args []value.Value) (value.Value, error) {
 		return value.Undefined(), errors.New("PDF差込には辞書を指定してください")
 	}
 	str := func(key string) string {
-		v, _ := d.Get(key)
+		v, ok := d.Get(key)
+		if !ok {
+			return "" // ToString(未定義) は "undefined" になるため、無い場合を区別する
+		}
 		return value.ToString(v)
 	}
 	in, out, text := str("ファイル"), str("保存先"), str("文字列")
@@ -308,11 +311,13 @@ func stampPDF(_ stdlib.Context, args []value.Value) (value.Value, error) {
 	if err := checkPDFDest("PDF差込", out, in); err != nil {
 		return value.Undefined(), err
 	}
-	// 標準フォント(Helvetica)で描くため、差し込めるのは英数字と一部の記号のみ。
-	// 日本語フォントの埋め込みは扱わない。
-	for _, r := range text {
-		if r > 0xFF {
-			return value.Undefined(), errors.New("PDF差込の文字列は英数字と一部の記号のみ対応しています")
+	fontFile := str("フォント")
+	if fontFile == "" {
+		// 標準フォント(Helvetica)で描けるのは英数字と一部の記号のみ
+		for _, r := range text {
+			if r > 0xFF {
+				return value.Undefined(), errors.New("PDF差込で日本語などを差し込むには、辞書の『フォント』にフォントファイル(.ttf / .ttc)を指定してください")
+			}
 		}
 	}
 	size := 24
@@ -323,15 +328,12 @@ func stampPDF(_ stdlib.Context, args []value.Value) (value.Value, error) {
 		}
 		size = n
 	}
-	// scale:1 abs で points を実寸にする(pdfcpuの既定は相対スケール)
-	desc := "fontname:Helvetica, points:" + strconv.Itoa(size) + ", scale:1 abs, rotation:0"
+	var pos []float64
 	if v, ok := d.Get("位置"); ok {
-		pos, err := numbers(v, 2, "PDF差込の位置")
-		if err != nil {
+		var err error
+		if pos, err = numbers(v, 2, "PDF差込の位置"); err != nil {
 			return value.Undefined(), err
 		}
-		// pdfcpuのposは9方向のアンカー名のみ。左下を基点にoffsetで座標を指定する
-		desc += ", pos:bl, offset:" + strconv.FormatFloat(pos[0], 'f', -1, 64) + " " + strconv.FormatFloat(pos[1], 'f', -1, 64)
 	}
 	var pages []string
 	if v, ok := d.Get("ページ"); ok {
@@ -341,10 +343,46 @@ func stampPDF(_ stdlib.Context, args []value.Value) (value.Value, error) {
 		}
 		pages = []string{strconv.Itoa(n)}
 	}
-	if err := api.AddTextWatermarksFile(context.Background(), in, out, pages, true, text, desc, pdfConf()); err != nil {
+	wm, err := textStamp(text, fontFile, size, pos)
+	if err != nil {
+		return value.Undefined(), err
+	}
+	if err := api.AddWatermarksFile(context.Background(), in, out, pages, wm, pdfConf()); err != nil {
 		return value.Undefined(), fmt.Errorf("PDF『%s』を保存できません: %w", out, err)
 	}
 	return value.Undefined(), nil
+}
+
+// textStamp は文字列のスタンプを作る。fontFile が空なら標準フォントで描く。
+// pos はページ左下からの位置。nil ならページの中央に置く。
+func textStamp(text, fontFile string, size int, pos []float64) (*model.Watermark, error) {
+	c := context.Background()
+	// scale:1 abs で実寸にする(pdfcpuの既定は相対スケール)
+	desc := "scale:1 abs, rotation:0"
+	at := func(margin float64) string {
+		if pos == nil {
+			return ""
+		}
+		// pdfcpuのposは9方向のアンカー名のみ。左下を基点にoffsetで座標を指定する
+		return ", pos:bl, offset:" + strconv.FormatFloat(pos[0]-margin, 'f', -1, 64) + " " + strconv.FormatFloat(pos[1]-margin, 'f', -1, 64)
+	}
+	if fontFile == "" {
+		desc = "fontname:Helvetica, points:" + strconv.Itoa(size) + ", " + desc + at(0)
+		wm, err := api.TextWatermark(c, text, desc, true, false, types.POINTS, pdfConf())
+		if err != nil {
+			return nil, fmt.Errorf("PDF差込の文字列を描画できません: %w", err)
+		}
+		return wm, nil
+	}
+	data, margin, err := textStampPDF(text, fontFile, size, pos == nil)
+	if err != nil {
+		return nil, err
+	}
+	wm, err := api.PDFWatermarkForReadSeeker(c, bytes.NewReader(data), 1, desc+at(margin), true, false, types.POINTS)
+	if err != nil {
+		return nil, fmt.Errorf("PDF差込の文字列を描画できません: %w", err)
+	}
+	return wm, nil
 }
 
 // positiveInt は値を1以上の整数として解釈する(小数・数値でない文字列はエラー)。
@@ -358,21 +396,27 @@ func positiveInt(v value.Value) (int, error) {
 
 // scanContentText はページのコンテンツストリームから、テキスト表示演算子
 // (Tj / TJ / ' / ") の文字列オペランドを取り出して連結する。
-// font は開始時点のフォント。onFont は `/名前 サイズ Tf` のフォントを返す。
+// 文字列の間の改行と空白は、描画位置と文字幅から textLayout が補う。
+// gs は開始時点の状態。onFont は `/名前 サイズ Tf` のフォントを返す。
 // onDo は `/名前 Do` のForm XObjectのテキストを返し、その位置に挿入される。
 //
 // 限界: ToUnicode CMap を持たないフォントでは、文字列のバイト列をそのまま
 // 文字として解釈するため、独自の文字コードを使うPDFは正確に復元できない。
-func scanContentText(data []byte, font *pdfFont, onFont func(name string) *pdfFont, onDo func(name string, cur *pdfFont) string) string {
-	var sb strings.Builder
-	lastName := ""       // 直近の名前オペランド(Do・Tfの対象)
-	var saved []*pdfFont // q で退避したフォント
-	var pending []string // 直近の演算子より前に現れた文字列オペランド
+func scanContentText(data []byte, gs textState, onFont func(name string) *pdfFont, onDo func(name string, cur textState) string) string {
+	l := newTextLayout(gs)
+	// 直近の演算子より前に現れたオペランド
+	lastName := ""     // 名前(Do・Tfの対象)
+	var nums []float64 // 配列の外の数値
+	var items []textItem
+	var actual *string // 辞書の ActualText
 	inArray := false
-	newline := func() {
-		if sb.Len() > 0 && !strings.HasSuffix(sb.String(), "\n") {
-			sb.WriteByte('\n')
+	operand := func(b []byte) {
+		if lastName == "ActualText" {
+			t := decodePDFString(b)
+			actual, lastName = &t, ""
+			return
 		}
+		items = append(items, textItem{str: b})
 	}
 	n := len(data)
 	for i := 0; i < n; {
@@ -386,7 +430,7 @@ func scanContentText(data []byte, font *pdfFont, onFont func(name string) *pdfFo
 			}
 		case c == '(':
 			s, next := readLiteralString(data, i)
-			pending = append(pending, font.decode(s))
+			operand(s)
 			i = next
 		case c == '<':
 			if i+1 < n && data[i+1] == '<' {
@@ -398,7 +442,7 @@ func scanContentText(data []byte, font *pdfFont, onFont func(name string) *pdfFo
 				i = n
 				continue
 			}
-			pending = append(pending, font.decode(decodeHexString(data[i+1:i+j])))
+			operand(decodeHexString(data[i+1 : i+j]))
 			i += j + 1
 		case c == '[':
 			inArray = true
@@ -422,47 +466,42 @@ func scanContentText(data []byte, font *pdfFont, onFont func(name string) *pdfFo
 			}
 			tok := string(data[start:i])
 			if f, err := strconv.ParseFloat(tok, 64); err == nil {
-				// TJ配列内の大きな負のカーニングは単語間の空白とみなす
-				if inArray && f < -200 && len(pending) > 0 {
-					pending = append(pending, " ")
+				if inArray {
+					items = append(items, textItem{kern: f})
+				} else {
+					nums = append(nums, f)
 				}
 				continue
 			}
 			switch tok {
-			case "Tj", "TJ":
-				sb.WriteString(strings.Join(pending, ""))
-			case "'", "\"":
-				newline()
-				sb.WriteString(strings.Join(pending, ""))
-			case "Td", "TD", "T*":
-				newline()
 			case "Tf":
-				font = onFont(lastName)
-			case "q":
-				saved = append(saved, font)
-			case "Q":
-				if k := len(saved); k > 0 {
-					font, saved = saved[k-1], saved[:k-1]
+				l.gs.font = onFont(lastName)
+				if len(nums) > 0 {
+					l.gs.size = nums[len(nums)-1]
 				}
 			case "Do":
 				if lastName != "" {
-					if t := onDo(lastName, font); t != "" {
-						newline()
-						sb.WriteString(t)
-						sb.WriteByte('\n')
+					if t := onDo(lastName, l.gs); t != "" {
+						l.block(t)
 					}
 				}
+			case "BDC", "BMC":
+				l.beginMark(actual)
+			case "EMC":
+				l.endMark()
 			case "BI": // インライン画像は読み飛ばす
 				if j := bytes.Index(data[i:], []byte("EI")); j >= 0 {
 					i += j + 2
 				} else {
 					i = n
 				}
+			default:
+				l.operator(tok, nums, items)
 			}
-			pending = pending[:0]
+			nums, items, inArray, actual = nums[:0], items[:0], false, nil
 		}
 	}
-	return strings.TrimRight(sb.String(), "\n")
+	return strings.TrimRight(l.sb.String(), "\n")
 }
 
 func isPDFSpace(c byte) bool {

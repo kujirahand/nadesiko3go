@@ -167,7 +167,7 @@ const testCMap = "1 begincodespacerange <0000> <FFFF> endcodespacerange 1 beginb
 
 func TestPDFExtractToUnicode(t *testing.T) {
 	content := "BT /F1 12 Tf <00010002> Tj /F2 12 Tf [<0001>] TJ /F3 12 Tf (ABC) Tj ET\n" +
-		"/F1 12 Tf q /F2 12 Tf BT <0001> Tj ET Q BT <0001> Tj ET /X1 Do BT <0002> Tj ET"
+		"/F1 12 Tf q /F2 12 Tf BT 61 0 Td <0001> Tj ET Q BT 73 0 Td <0001> Tj ET /X1 Do BT <0002> Tj ET"
 	// フォームは呼び出し元のフォント(F1)を引き継ぎ、自身のF1に切り替えても外へ影響しない
 	form := "BT <0001> Tj /F1 12 Tf <0001> Tj ET"
 	got := extractText(t, makeCMapPDF(t, content, form, testCMap))
