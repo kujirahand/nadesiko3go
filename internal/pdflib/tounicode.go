@@ -37,7 +37,7 @@ func (f *pdfFont) decode(b []byte) string {
 			out = append(out, unknown)
 			break
 		}
-		if u, ok := f.cmap.lookup(codeValue(b[:n])); ok {
+		if u, ok := f.lookup(b[:n]); ok {
 			for _, c := range u {
 				if c != 0 { // 「対応する文字なし」を0で表すCMapがある
 					out = append(out, c)
@@ -53,9 +53,43 @@ func (f *pdfFont) decode(b []byte) string {
 	return string(utf16.Decode(out))
 }
 
+// lookup は文字コード b に対応する文字を返す。
+func (f *pdfFont) lookup(b []byte) ([]uint16, bool) {
+	code := newCharCode(b)
+	if u, ok := f.cmap.lookup(code); ok || f.codeLen == 0 {
+		return u, ok
+	}
+	// コード長が固定のフォントでは長さの違うコードと混同しないため、
+	// 1バイトのコードを <0041> と書くような、長さの合わないCMapも受け入れる
+	for n := 1; n <= 4; n++ {
+		if n != code.size {
+			if u, ok := f.cmap.lookup(charCode{n, code.value}); ok {
+				return u, true
+			}
+		}
+	}
+	return nil, false
+}
+
+// charCode は文字コード。<80> と <0080> は別の文字なので、バイト長と値の組で区別する。
+type charCode struct {
+	size  int
+	value uint32
+}
+
+// newCharCode は4バイトまでのビッグエンディアンの文字コードを読む。
+func newCharCode(b []byte) charCode {
+	c := charCode{size: len(b)}
+	for _, x := range b {
+		c.value = c.value<<8 | uint32(x)
+	}
+	return c
+}
+
 type codeSpace struct{ lo, hi []byte }
 
 type bfRange struct {
+	size   int // 文字コードのバイト長
 	lo, hi uint32
 	dst    []uint16 // lo に対応する文字。以降は末尾の文字を1ずつ増やす
 }
@@ -63,7 +97,7 @@ type bfRange struct {
 // toUnicodeMap は解析済みの ToUnicode CMap。
 type toUnicodeMap struct {
 	spaces []codeSpace
-	chars  map[uint32][]uint16 // bfchar・配列形式のbfrange・検索済みの範囲
+	chars  map[charCode][]uint16 // bfchar・配列形式のbfrange・検索済みの範囲
 	ranges []bfRange
 }
 
@@ -102,13 +136,13 @@ func (s codeSpace) contains(b []byte) bool {
 	return true
 }
 
-func (m *toUnicodeMap) lookup(code uint32) ([]uint16, bool) {
+func (m *toUnicodeMap) lookup(code charCode) ([]uint16, bool) {
 	if u, ok := m.chars[code]; ok {
 		return u, true
 	}
 	for _, r := range m.ranges {
-		if code >= r.lo && code <= r.hi {
-			u := addToLast(r.dst, code-r.lo)
+		if code.size == r.size && code.value >= r.lo && code.value <= r.hi {
+			u := addToLast(r.dst, code.value-r.lo)
 			m.chars[code] = u // 同じ文字の再検索を省く
 			return u, true
 		}
@@ -130,15 +164,6 @@ func addToLast(u []uint16, n uint32) []uint16 {
 	}
 	out[k-1] += uint16(n)
 	return out
-}
-
-// codeValue は4バイトまでのビッグエンディアンの値を返す。
-func codeValue(b []byte) uint32 {
-	var v uint32
-	for _, c := range b {
-		v = v<<8 | uint32(c)
-	}
-	return v
 }
 
 // utf16Units はCMapの変換先(UTF-16BE)を読む。1バイトだけの値はそのまま1文字とみなす。
@@ -179,12 +204,12 @@ func (p *cmapParser) operand(b []byte) {
 		}
 	case p.section == "bfchar" && len(a) == 2:
 		if validCode(a[0]) && len(a[1]) > 0 {
-			p.m.chars[codeValue(a[0])] = utf16Units(a[1])
+			p.m.chars[newCharCode(a[0])] = utf16Units(a[1])
 		}
 	case p.section == "bfrange" && len(a) == 3:
 		if validCode(a[0]) && validCode(a[1]) && len(a[2]) > 0 {
-			if lo, hi := codeValue(a[0]), codeValue(a[1]); lo <= hi {
-				p.m.ranges = append(p.m.ranges, bfRange{lo, hi, utf16Units(a[2])})
+			if lo, hi := newCharCode(a[0]), newCharCode(a[1]); lo.value <= hi.value {
+				p.m.ranges = append(p.m.ranges, bfRange{max(lo.size, hi.size), lo.value, hi.value, utf16Units(a[2])})
 			}
 		}
 	case p.section != "":
@@ -197,10 +222,11 @@ func (p *cmapParser) operand(b []byte) {
 func (p *cmapParser) endArray() {
 	a := p.args
 	if p.inArray && p.section == "bfrange" && len(a) == 2 && validCode(a[0]) && validCode(a[1]) {
-		lo, hi := uint64(codeValue(a[0])), uint64(codeValue(a[1]))
+		lo, hi := newCharCode(a[0]), newCharCode(a[1])
+		size := max(lo.size, hi.size)
 		for k, d := range p.array {
-			if code := lo + uint64(k); code <= hi && len(d) > 0 {
-				p.m.chars[uint32(code)] = utf16Units(d)
+			if code := uint64(lo.value) + uint64(k); code <= uint64(hi.value) && len(d) > 0 {
+				p.m.chars[charCode{size, uint32(code)}] = utf16Units(d)
 			}
 		}
 	}
@@ -221,7 +247,7 @@ func (p *cmapParser) operator(tok string) {
 // parseToUnicode は ToUnicode CMap を解析する。壊れた箇所は読み飛ばし、
 // 有効な割り当てが1つも無ければ nil を返す。
 func parseToUnicode(data []byte) *toUnicodeMap {
-	m := &toUnicodeMap{chars: map[uint32][]uint16{}}
+	m := &toUnicodeMap{chars: map[charCode][]uint16{}}
 	p := &cmapParser{m: m}
 	n := len(data)
 	for i := 0; i < n; {

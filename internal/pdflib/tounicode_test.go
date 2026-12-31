@@ -52,6 +52,39 @@ func TestToUnicodeMixedCodeLength(t *testing.T) {
 	}
 }
 
+// 値が同じでもバイト長の違うコードは、別の文字として扱う。
+func TestToUnicodeSameValueDifferentLength(t *testing.T) {
+	const spaces = "2 begincodespacerange <80> <FF> <0080> <00FF> endcodespacerange "
+	for name, body := range map[string]string{
+		"bfchar":       "2 beginbfchar <80> <0041> <0080> <3042> endbfchar",
+		"bfchar逆順":     "2 beginbfchar <0080> <3042> <80> <0041> endbfchar",
+		"bfrange":      "2 beginbfrange <80> <81> <0041> <0080> <0081> <3042> endbfrange",
+		"bfrange配列":    "2 beginbfrange <80> <80> [<0041>] <0080> <0080> [<3042>] endbfrange",
+		"bfcharと範囲の混在": "1 beginbfchar <80> <0041> endbfchar 1 beginbfrange <0080> <0081> <3042> endbfrange",
+	} {
+		f := &pdfFont{cmap: parseToUnicode([]byte(spaces + body))}
+		// 2回目は検索済みの範囲のキャッシュを通る
+		for range 2 {
+			if got := f.decode([]byte{0x80, 0x00, 0x80}); got != "Aあ" {
+				t.Errorf("%s: got %q, want %q", name, got, "Aあ")
+			}
+		}
+	}
+	// 片方の長さにしか割り当てが無ければ、もう片方には流用しない
+	f := &pdfFont{cmap: parseToUnicode([]byte(spaces + "1 beginbfchar <80> <0041> endbfchar"))}
+	if got := f.decode([]byte{0x80, 0x00, 0x80}); got != "A\uFFFD" {
+		t.Errorf("got %q", got)
+	}
+}
+
+// コード長が固定のフォントでは、CMap側の長さの書き方が違っていても読む。
+func TestToUnicodeFixedLengthMismatch(t *testing.T) {
+	m := parseToUnicode([]byte("1 beginbfchar <0041> <3042> endbfchar"))
+	if got := (&pdfFont{cmap: m, codeLen: 1}).decode([]byte{0x41}); got != "あ" {
+		t.Errorf("got %q", got)
+	}
+}
+
 // 上位・下位サロゲートが別々の文字コードでも1文字に復元する。
 func TestToUnicodeSplitSurrogate(t *testing.T) {
 	m := parseToUnicode([]byte(`1 beginbfrange <0000> <FFFF> <0000> endbfrange`))
