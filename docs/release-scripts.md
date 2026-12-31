@@ -182,7 +182,7 @@ just publish
 > 集めておいてください（`just release-darwin` / `release-windows` / `release-linux` を実行）。
 > OSごとに別マシンで作る場合は、各マシンで `just release-<OS>` → `just release-upload` を実行した
 > うえで、`gh release edit <VERSION> --draft=false --latest` と
-> `just homebrew-update "<VERSION> -push"`（`-local` なし）で公開・Tap更新します。
+> `just homebrew-update "-version <VERSION> -push"`（`-local` なし）で公開・Tap更新します。
 
 #### `just publish` 実行時の内部処理
 0. **成果物の事前検証**: 配布対象の9つのZIP（成果物一覧の表にあるCLI 5件・GUI 4件）が `release/` に揃っているか確認。不足があれば何もアップロード・公開せずに終了（一部のOSだけの不完全なリリースを公開しないため）。
@@ -233,7 +233,7 @@ just publish
 すでに GitHub Release が公開済みであれば、Tap の更新だけをやり直すことができます：
 
 ```bash
-just homebrew-update "3.8.15 -push"
+just homebrew-update "-version 3.8.15 -push"
 ```
 
 ### Q. 手動で成果物をアップロード・公開したい

@@ -59,7 +59,7 @@ Actions のランナーでビルドし、そのまま GitHub Releases へ届け�
 ```bash
 just homebrew-update              # Formula/Caskを生成するだけ（コミットしない）
 just homebrew-update "-push"      # 生成してコミット＆プッシュまで行う
-just homebrew-update "3.8.15 -push"
+just homebrew-update "-version 3.8.15 -push"
 just homebrew-check               # Tapが現在のバージョンに追随しているか検査する
 ```
 
@@ -123,7 +123,7 @@ just release-upload        # バージョンは internal/version/version.go か�
 OSごとに別マシンでビルドする場合は、各マシンで `just release-<OS>` → `just release-upload` を
 実行すると、全OSの成果物が1つのドラフトリリースに揃います。その場合は最後に
 `gh release edit <VERSION> --draft=false --latest` で公開し、Homebrew Tap は `-local` を付けずに
-`just homebrew-update "<VERSION> -push"` で更新してください（GitHub上のZIPからハッシュを算出）。
+`just homebrew-update "-version <VERSION> -push"` で更新してください（GitHub上のZIPからハッシュを算出）。
 
 ### 生成される主な成果物 (`release/`)
 
