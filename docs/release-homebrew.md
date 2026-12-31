@@ -63,6 +63,9 @@ just homebrew-update "-version 3.8.15 -push"
 just homebrew-check               # Tapが現在のバージョンに追随しているか検査する
 ```
 
+> 版番号と `-push` を一緒に指定するときは `-version` を付けてください。`"<VERSION> -push"` のように
+> 版番号を先に書くと、後ろの `-push` が無視され、プッシュされずに終わります。
+
 SHA-256は**GitHub Releasesにアップロード済みのZIPから算出**します。実際に配布される
 ファイルだけが正解であり、手元の `release/` を再ビルドするとハッシュがずれるためです。
 公開前に手元のZIPから算出したいときだけ `-local` を付けます。
