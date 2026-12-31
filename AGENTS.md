@@ -11,8 +11,11 @@
   `just version-update X.Y.Z` で行う（リリース手順書も自動で揃う。インストーラーのフォールバック版は `just publish` が公開後に切り替える）
 - **リリース作業の前に、必ず [`docs/release-scripts.md`](docs/release-scripts.md) を確認する**。
   特に命令一覧（`command-list.json`）の更新漏れが起きやすいので、`just gen-command-list` を実行して差分をコミットする
+- 新しい命令(関数)や定数・変数を追加したり、既存のものを修正した時は、マニュアルリポジトリにも反映する
+  - マニュアルのリポジトリ --- https://github.com/kujirahand/nadesiko3doc/
+  - このリポジトリの`gonako/`フォルダ以下を修正します
 
----
+------------------
 
 ## AIエージェントの応答について
 
