@@ -34,7 +34,7 @@ func (p *Plugin) opCommands() map[string]stdlib.Command {
 		"PDF分割": { // @PDFファイルAからページ範囲B(例:'1-3')を切り出して、ファイルCへ保存する // @PDFぶんかつ
 			Josi: [][]string{{"を"}, {"で"}, {"へ", "に"}}, Fn: splitPDF, ReturnNone: true,
 		},
-		"PDFテキスト抽出": { // @PDFファイルAに含まれるテキストを抽出して返す（フォントの文字コードによっては正確に復元できない場合があります） // @PDFてきすとちゅうしゅつ
+		"PDFテキスト抽出": { // @PDFファイルAに含まれるテキストを抽出して返す（文字コードの変換表(ToUnicode)を持たないフォントの日本語などは、正確に復元できない場合があります） // @PDFてきすとちゅうしゅつ
 			Josi: [][]string{{"を"}}, Fn: extractPDFText,
 		},
 		"PDF差込": { // @辞書Aの指定(ファイル・保存先・文字列・ページ・位置・サイズ)でPDFへ文字を重ねて保存する // @PDFさしこみ
@@ -182,6 +182,7 @@ func extractPDFText(_ stdlib.Context, args []value.Value) (value.Value, error) {
 		return value.Undefined(), fmt.Errorf("PDFテキスト抽出: PDF『%s』を読み込めません: %w", in, err)
 	}
 	texts := make([]string, 0, xctx.PageCount)
+	fonts := &fontResolver{xt: xctx.XRefTable, cmaps: map[types.IndirectRef]*toUnicodeMap{}}
 	for pageNr := 1; pageNr <= xctx.PageCount; pageNr++ {
 		var sb strings.Builder
 		r, err := pdfcpu.ExtractPageContent(c, xctx, pageNr)
@@ -204,8 +205,8 @@ func extractPDFText(_ stdlib.Context, args []value.Value) (value.Value, error) {
 			} else if o, ok := pd.Find("Resources"); ok {
 				res, _ = xctx.XRefTable.DereferenceDict(o)
 			}
-			fx := &formExtractor{xt: xctx.XRefTable, active: map[string]bool{}}
-			sb.WriteString(fx.scan(data, res, 0))
+			fx := &formExtractor{xt: xctx.XRefTable, fonts: fonts, active: map[string]bool{}}
+			sb.WriteString(fx.scan(data, res, nil, 0))
 		}
 		texts = append(texts, sb.String())
 	}
@@ -216,6 +217,7 @@ func extractPDFText(_ stdlib.Context, args []value.Value) (value.Value, error) {
 // テキストを描画順に取り出す。pdfcpuのスタンプはForm XObjectとして書かれる。
 type formExtractor struct {
 	xt     *model.XRefTable
+	fonts  *fontResolver
 	active map[string]bool // 処理中のForm(循環参照のガード)
 	count  int             // Form処理回数の累計
 }
@@ -226,14 +228,14 @@ const (
 )
 
 // scan はコンテンツ data を走査してテキストを返す。res はそのコンテンツの
-// リソース辞書で、Do演算子の名前解決に使う。
-func (e *formExtractor) scan(data []byte, res types.Dict, depth int) string {
-	return scanContentText(data, func(name string) string {
-		return e.form(res, name, depth+1)
-	})
+// リソース辞書で、Do・Tf演算子の名前解決に使う。font は開始時点のフォント。
+func (e *formExtractor) scan(data []byte, res types.Dict, font *pdfFont, depth int) string {
+	return scanContentText(data, font,
+		func(name string) *pdfFont { return e.fonts.font(res, name) },
+		func(name string, cur *pdfFont) string { return e.form(res, name, cur, depth+1) })
 }
 
-func (e *formExtractor) form(res types.Dict, name string, depth int) string {
+func (e *formExtractor) form(res types.Dict, name string, font *pdfFont, depth int) string {
 	if depth > maxFormDepth || e.count >= maxFormCount || res == nil {
 		return ""
 	}
@@ -284,7 +286,7 @@ func (e *formExtractor) form(res types.Dict, name string, depth int) string {
 			childRes = d
 		}
 	}
-	return e.scan(sd.Content, childRes, depth)
+	return e.scan(sd.Content, childRes, font, depth)
 }
 
 func stampPDF(_ stdlib.Context, args []value.Value) (value.Value, error) {
@@ -354,21 +356,17 @@ func positiveInt(v value.Value) (int, error) {
 	return int(f), nil
 }
 
-// extractContentText は Do を扱わずにコンテンツのテキストを取り出す。
-func extractContentText(data []byte) string {
-	return scanContentText(data, nil)
-}
-
 // scanContentText はページのコンテンツストリームから、テキスト表示演算子
 // (Tj / TJ / ' / ") の文字列オペランドを取り出して連結する。
-// onDo が非nilなら、`/名前 Do` の位置でその戻り値(Form XObjectのテキスト)を挿入する。
+// font は開始時点のフォント。onFont は `/名前 サイズ Tf` のフォントを返す。
+// onDo は `/名前 Do` のForm XObjectのテキストを返し、その位置に挿入される。
 //
-// 限界: 文字列のバイト列をそのまま文字として解釈する。埋め込みフォントが
-// ToUnicode CMap で文字コードを割り当てている場合(日本語PDFの多く)は、
-// CMapを参照しないため正確に復元できない。標準フォントの英数字が主な対象。
-func scanContentText(data []byte, onDo func(name string) string) string {
+// 限界: ToUnicode CMap を持たないフォントでは、文字列のバイト列をそのまま
+// 文字として解釈するため、独自の文字コードを使うPDFは正確に復元できない。
+func scanContentText(data []byte, font *pdfFont, onFont func(name string) *pdfFont, onDo func(name string, cur *pdfFont) string) string {
 	var sb strings.Builder
-	lastName := ""       // 直近の名前オペランド(Doの対象)
+	lastName := ""       // 直近の名前オペランド(Do・Tfの対象)
+	var saved []*pdfFont // q で退避したフォント
 	var pending []string // 直近の演算子より前に現れた文字列オペランド
 	inArray := false
 	newline := func() {
@@ -376,15 +374,11 @@ func scanContentText(data []byte, onDo func(name string) string) string {
 			sb.WriteByte('\n')
 		}
 	}
-	isSpace := func(c byte) bool {
-		return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f' || c == 0
-	}
-	isDelim := func(c byte) bool { return bytes.IndexByte([]byte("()<>[]{}/%"), c) >= 0 }
 	n := len(data)
 	for i := 0; i < n; {
 		c := data[i]
 		switch {
-		case isSpace(c):
+		case isPDFSpace(c):
 			i++
 		case c == '%':
 			for i < n && data[i] != '\n' && data[i] != '\r' {
@@ -392,7 +386,7 @@ func scanContentText(data []byte, onDo func(name string) string) string {
 			}
 		case c == '(':
 			s, next := readLiteralString(data, i)
-			pending = append(pending, decodePDFString(s))
+			pending = append(pending, font.decode(s))
 			i = next
 		case c == '<':
 			if i+1 < n && data[i+1] == '<' {
@@ -404,7 +398,7 @@ func scanContentText(data []byte, onDo func(name string) string) string {
 				i = n
 				continue
 			}
-			pending = append(pending, decodePDFString(decodeHexString(data[i+1:i+j])))
+			pending = append(pending, font.decode(decodeHexString(data[i+1:i+j])))
 			i += j + 1
 		case c == '[':
 			inArray = true
@@ -415,15 +409,15 @@ func scanContentText(data []byte, onDo func(name string) string) string {
 		case c == '/':
 			i++
 			start := i
-			for i < n && !isSpace(data[i]) && !isDelim(data[i]) {
+			for i < n && !isPDFSpace(data[i]) && !isPDFDelim(data[i]) {
 				i++
 			}
 			lastName = string(data[start:i])
-		case isDelim(c):
+		case isPDFDelim(c):
 			i++
 		default:
 			start := i
-			for i < n && !isSpace(data[i]) && !isDelim(data[i]) {
+			for i < n && !isPDFSpace(data[i]) && !isPDFDelim(data[i]) {
 				i++
 			}
 			tok := string(data[start:i])
@@ -442,9 +436,17 @@ func scanContentText(data []byte, onDo func(name string) string) string {
 				sb.WriteString(strings.Join(pending, ""))
 			case "Td", "TD", "T*":
 				newline()
+			case "Tf":
+				font = onFont(lastName)
+			case "q":
+				saved = append(saved, font)
+			case "Q":
+				if k := len(saved); k > 0 {
+					font, saved = saved[k-1], saved[:k-1]
+				}
 			case "Do":
-				if onDo != nil && lastName != "" {
-					if t := onDo(lastName); t != "" {
+				if lastName != "" {
+					if t := onDo(lastName, font); t != "" {
 						newline()
 						sb.WriteString(t)
 						sb.WriteByte('\n')
@@ -462,6 +464,12 @@ func scanContentText(data []byte, onDo func(name string) string) string {
 	}
 	return strings.TrimRight(sb.String(), "\n")
 }
+
+func isPDFSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f' || c == 0
+}
+
+func isPDFDelim(c byte) bool { return strings.IndexByte("()<>[]{}/%", c) >= 0 }
 
 // readLiteralString は data[i]=='(' から始まるリテラル文字列を読み、
 // 復号済みのバイト列と次の位置を返す。
