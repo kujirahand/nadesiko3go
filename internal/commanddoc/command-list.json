@@ -2043,7 +2043,7 @@
     ],
     "plugin": "gonako",
     "category": "PDF",
-    "desc": "辞書Aの指定(ファイル・保存先・文字列・ページ・位置・サイズ)でPDFへ文字を重ねて保存する",
+    "desc": "辞書Aの指定(ファイル・保存先・文字列・フォント・ページ・位置・サイズ)でPDFへ文字を重ねて保存する",
     "template": "【S】をPDF差込",
     "yomi": "PDFさしこみ",
     "file": "internal/pdflib/pdfops.go",

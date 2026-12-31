@@ -16,6 +16,23 @@ type pdfFont struct {
 	cmap *toUnicodeMap
 	// codeLen は1文字のバイト数。0ならCMapのcodespacerangeで決める
 	codeLen int
+	// 以下は文字列の位置を求めるための情報
+	widths   *fontWidths // nil なら不明
+	vertical bool
+	em       float64 // 1文字分の大きさ。0なら文字の大きさと同じ
+}
+
+// codeSize は b の先頭にある文字コードのバイト数を返す。
+func (f *pdfFont) codeSize(b []byte) int {
+	switch {
+	case f == nil:
+		return 1
+	case f.codeLen != 0:
+		return f.codeLen
+	case f.cmap != nil:
+		return f.cmap.codeLength(b)
+	}
+	return 1
 }
 
 // decode は文字列オペランドのバイト列を文字列にする。
@@ -29,10 +46,7 @@ func (f *pdfFont) decode(b []byte) string {
 	// UTF-16のまま連結して最後にまとめて復号する
 	var out []uint16
 	for len(b) > 0 {
-		n := f.codeLen
-		if n == 0 {
-			n = f.cmap.codeLength(b)
-		}
+		n := f.codeSize(b)
 		if n > len(b) {
 			out = append(out, unknown)
 			break
@@ -307,9 +321,10 @@ func parseToUnicode(data []byte) *toUnicodeMap {
 	return m
 }
 
-// fontResolver はリソース辞書からフォントを引く。CMapはページをまたいで使い回す。
+// fontResolver はリソース辞書からフォントを引く。読んだ内容はページをまたいで使い回す。
 type fontResolver struct {
 	xt    *model.XRefTable
+	fonts map[types.IndirectRef]*pdfFont
 	cmaps map[types.IndirectRef]*toUnicodeMap
 }
 
@@ -337,6 +352,12 @@ func (r *fontResolver) font(res types.Dict, name string) *pdfFont {
 			return nil
 		}
 	}
+	ref, isRef := o.(types.IndirectRef)
+	if isRef {
+		if f, ok := r.fonts[ref]; ok {
+			return f
+		}
+	}
 	fd, err := r.xt.DereferenceDict(o)
 	if err != nil || fd == nil {
 		return nil
@@ -350,6 +371,10 @@ func (r *fontResolver) font(res types.Dict, name string) *pdfFont {
 	}
 	if o, ok := fd.Find("ToUnicode"); ok {
 		f.cmap = r.toUnicode(o)
+	}
+	f.loadWidths(r.xt, fd)
+	if isRef {
+		r.fonts[ref] = f
 	}
 	return f
 }
