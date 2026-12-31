@@ -46,7 +46,7 @@ nginxの `gzip_static`／`brotli_static` や、Cloudflare Pages・Netlifyなど
 命令の組み合わせは `internal/wasmrt.Registry()` で決めています。
 
 `言う` はブラウザの `alert` を使います。`alert` が無い環境（Node.jsなど）では
-`表示` に切り替わります。`秒待機` は実時間で待ちます（実行はgoroutineで行い、
+`表示` と同じく `onPrint` に1行で渡します（『表示ログ』には残りません）。`秒待機` は実時間で待ちます（実行はgoroutineで行い、
 JSのイベントループを止めません）。
 
 ## 構成

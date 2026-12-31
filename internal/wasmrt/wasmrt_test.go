@@ -42,6 +42,37 @@ func TestNodeLibIsNotAvailable(t *testing.T) {
 	}
 }
 
+// #666: ダイアログを出せない『言う』は、『表示』と同じく OnPrint に1行で届くこと。
+// 『表示ログ』には残さない (#224)。
+func TestSayFallbackNotifiesOnPrint(t *testing.T) {
+	dialogs := map[string]func(kind, message string) (string, bool, bool, error){
+		"Dialogなし": nil,
+		"未対応を返す":   func(string, string) (string, bool, bool, error) { return "", false, false, nil },
+	}
+	for name, dialog := range dialogs {
+		t.Run(name, func(t *testing.T) {
+			var printed, written []string
+			h := &Host{
+				Dialog:  dialog,
+				OnPrint: func(s string) { printed = append(printed, s) },
+				OnWrite: func(s string) { written = append(written, s) },
+			}
+			if err := Run("「やあ」と言う。\n「[{表示ログ}]」を表示。", "", h); err != nil {
+				t.Fatal(err)
+			}
+			if len(printed) != 2 || printed[0] != "やあ" || printed[1] != "[]" {
+				t.Errorf("OnPrintの内容が違います: %q", printed)
+			}
+			if len(written) != 0 {
+				t.Errorf("OnWriteに届いています: %q", written)
+			}
+			if h.Output() != "やあ\n[]\n" {
+				t.Errorf("出力が違います: %q", h.Output())
+			}
+		})
+	}
+}
+
 func TestSayUsesDialogOrFallsBack(t *testing.T) {
 	h := &Host{}
 	if err := Run("「やあ」と言う。", "", h); err != nil {

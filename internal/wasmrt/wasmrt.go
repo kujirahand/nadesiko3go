@@ -26,8 +26,8 @@ type Host struct {
 	OnPrint func(line string)
 	// OnWrite は『連続無改行表示』などの改行しない出力を受け取ります。nil なら通知しません。
 	OnWrite func(s string)
-	// Dialog は『言う』などのダイアログ要求を受け取ります。nil なら未対応として扱い、
-	// 命令側が『表示』に切り替えます。
+	// Dialog は『言う』などのダイアログ要求を受け取ります。nil か未対応(supported=false)なら、
+	// 『言う』の内容は OnPrint へ渡します。
 	Dialog func(kind, message string) (answer string, accepted, supported bool, err error)
 	// CmdArgs はプログラムに渡す引数です。
 	CmdArgs []string
@@ -72,11 +72,20 @@ func (h *Host) ReadResource(string) ([]byte, bool) { return nil, false }
 func (h *Host) Now() time.Time { return time.Now() }
 
 // ShowDialog は vm が任意で呼ぶダイアログの窓口です。
-func (h *Host) ShowDialog(kind, message string) (string, bool, bool, error) {
-	if h.Dialog == nil {
-		return "", false, false, nil
+//
+// ダイアログを出せないときの『言う』(alert)は、ここで1行の表示に切り替えます。
+// 命令側の代替処理は改行込みの文字列を Write へ渡すため、任せると OnPrint では
+// なく OnWrite に届いてしまいます (#666)。VMの Print は通らないので、『言う』の
+// 内容を『表示ログ』に残さない仕様 (#224) は変わりません。
+func (h *Host) ShowDialog(kind, message string) (answer string, accepted, supported bool, err error) {
+	if h.Dialog != nil {
+		answer, accepted, supported, err = h.Dialog(kind, message)
 	}
-	return h.Dialog(kind, message)
+	if err == nil && !supported && kind == "alert" {
+		h.Print(message)
+		return "", true, true, nil
+	}
+	return answer, accepted, supported, err
 }
 
 // Output はこれまでに出力された内容をすべて返します。
