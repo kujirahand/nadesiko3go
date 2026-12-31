@@ -133,11 +133,8 @@ func simpleWidths(xt *model.XRefTable, fd types.Dict, unit float64) *fontWidths 
 		return nil
 	}
 	for c := range 256 {
-		r := []rune(decodePDFString([]byte{byte(c)}))[0]
-		if *base == "Symbol" || *base == "ZapfDingbats" {
-			r = rune(c) // 独自の文字コードで引く
-		}
-		if v, err := font.CharWidth(context.Background(), *base, r); err == nil && v > 0 {
+		// pdfcpuの標準フォントの幅表はWinAnsiなどの1バイトの文字コードで引く。
+		if v, err := font.CharWidth(context.Background(), *base, rune(c)); err == nil && v > 0 {
 			w.codes[c] = float64(v) * unit
 		}
 	}

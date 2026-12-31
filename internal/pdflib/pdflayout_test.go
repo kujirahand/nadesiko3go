@@ -13,7 +13,8 @@ func makeLayoutPDF(t *testing.T, content string) string {
 	return writeRawPDF(t, []string{
 		"<</Type/Catalog/Pages 2 0 R>>",
 		"<</Type/Pages/Kids[3 0 R]/Count 1>>",
-		"<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 600]/Contents 4 0 R/Resources<</Font<</F1 5 0 R/F2 6 0 R/F3 7 0 R/F4 8 0 R/F5 12 0 R/F6 14 0 R>>>>>>",
+		"<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 600]/Contents 4 0 R/Resources<<" +
+			"/Font<</F1 5 0 R/F2 6 0 R/F3 7 0 R/F4 8 0 R/F5 12 0 R/F6 14 0 R>>/Properties<</P1 15 0 R>>>>>>",
 		rawStream("", content),
 		"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
 		"<</Type/Font/Subtype/TrueType/BaseFont/Test/FirstChar 32/LastChar 126/Widths" + widths + "/FontDescriptor 11 0 R>>",
@@ -25,6 +26,7 @@ func makeLayoutPDF(t *testing.T, content string) string {
 		"<</Type/Font/Subtype/Type3/FontBBox[0 0 10 10]/FontMatrix[0.1 0 0 0.1 0 0]/FirstChar 65/LastChar 66/Widths[5 5]/Encoding<</Differences[65/A/B]>>/CharProcs<</A 13 0 R/B 13 0 R>>/Resources<<>>>>",
 		rawStream("", "5 0 d0"),
 		"<</Type/Font/Subtype/Type0/BaseFont/Test/Encoding/Identity-V/DescendantFonts[9 0 R]/ToUnicode 10 0 R>>",
+		"<</ActualText<EFBBBFE697A5>>>",
 	})
 }
 
@@ -32,6 +34,7 @@ func TestPDFExtractLayout(t *testing.T) {
 	for _, c := range []struct{ name, content, want string }{
 		{"横方向だけのTd", "BT /F2 10 Tf 10 500 Td (AB) Tj 10 0 Td (CD) Tj 10 0 Td (EF) Tj ET", "ABCDEF"},
 		{"標準フォントの幅", "BT /F1 10 Tf 10 500 Td (iii) Tj 6.66 0 Td (WWW) Tj 28.32 0 Td (i) Tj ET", "iiiWWWi"},
+		{"標準フォントのWinAnsi文字幅", "BT /F1 10 Tf 10 500 Td <91> Tj 5.1 0 Td (i) Tj ET", "‘ i"},
 		{"表の列", "BT /F2 10 Tf 10 500 Td (AB) Tj 60 0 Td (CD) Tj -60 -14 Td (EF) Tj 60 0 Td (GH) Tj ET", "AB CD\nEF GH"},
 		{"右の列が先", "BT /F2 10 Tf 100 500 Td (AB) Tj -90 0 Td (CD) Tj ET", "AB CD"},
 		{"空白の重複なし", "BT /F2 10 Tf 10 500 Td (AB ) Tj 60 0 Td (CD) Tj 60 0 Td ( EF) Tj ET", "AB CD EF"},
@@ -55,6 +58,8 @@ func TestPDFExtractLayout(t *testing.T) {
 		{"縦書き", "BT /F6 10 Tf 100 500 Td <30423044> Tj 0 -20 Td <3046> Tj -15 20 Td <3048> Tj ET", "あいう\nえ"},
 		{"ActualText", "BT /F2 10 Tf 10 500 Td (AB) Tj /Span<</ActualText ( )>>BDC (x) Tj EMC 15 0 Td (CD) Tj " +
 			"/Span<</ActualText<FEFF91D1>/MCID 1>>BDC /P BMC (y) Tj EMC (z) Tj EMC 20 0 Td (EF) Tj ET", "AB CD金EF"},
+		{"ActualTextのPDFDocEncoding", "BT /F2 10 Tf /Span<</ActualText<9380>/Active true>>BDC (x) Tj EMC ET", "ﬁ•"},
+		{"ActualTextの名前付きプロパティ", "BT /F2 10 Tf /Span /P1 BDC (x) Tj EMC ET", "日"},
 	} {
 		if got := extractText(t, makeLayoutPDF(t, c.content)); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
@@ -72,7 +77,7 @@ func TestScanContentTextBroken(t *testing.T) {
 		"BDC /ActualText (":  "",
 		"BT () Tj [] TJ ET ": "",
 	} {
-		if got := scanContentText([]byte(in), newTextState(), font, form); got != want {
+		if got := scanContentText([]byte(in), newTextState(), font, form, nil); got != want {
 			t.Errorf("%q: got %q, want %q", in, got, want)
 		}
 	}

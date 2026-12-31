@@ -232,7 +232,40 @@ const (
 func (e *formExtractor) scan(data []byte, res types.Dict, gs textState, depth int) string {
 	return scanContentText(data, gs,
 		func(name string) *pdfFont { return e.fonts.font(res, name) },
-		func(name string, cur textState) string { return e.form(res, name, cur, depth+1) })
+		func(name string, cur textState) string { return e.form(res, name, cur, depth+1) },
+		func(name string) *string {
+			properties, err := e.xt.DereferenceDict(res["Properties"])
+			if err != nil {
+				return nil
+			}
+			return actualText(e.xt, properties[name])
+		})
+}
+
+// actualText はプロパティ辞書から置換用のPDFテキスト文字列を読む。
+func actualText(xt *model.XRefTable, obj types.Object) *string {
+	if xt != nil {
+		var err error
+		if obj, err = xt.Dereference(obj); err != nil {
+			return nil
+		}
+	}
+	d, ok := obj.(types.Dict)
+	if !ok {
+		return nil
+	}
+	o := d["ActualText"]
+	if xt != nil {
+		var err error
+		if o, err = xt.Dereference(o); err != nil {
+			return nil
+		}
+	}
+	s, err := types.StringOrHexLiteral(o)
+	if err != nil {
+		return nil
+	}
+	return s
 }
 
 func (e *formExtractor) form(res types.Dict, name string, gs textState, depth int) string {
@@ -402,22 +435,16 @@ func positiveInt(v value.Value) (int, error) {
 //
 // 限界: ToUnicode CMap を持たないフォントでは、文字列のバイト列をそのまま
 // 文字として解釈するため、独自の文字コードを使うPDFは正確に復元できない。
-func scanContentText(data []byte, gs textState, onFont func(name string) *pdfFont, onDo func(name string, cur textState) string) string {
+func scanContentText(data []byte, gs textState, onFont func(name string) *pdfFont, onDo func(name string, cur textState) string, onProperty func(name string) *string) string {
 	l := newTextLayout(gs)
 	// 直近の演算子より前に現れたオペランド
 	lastName := ""     // 名前(Do・Tfの対象)
 	var nums []float64 // 配列の外の数値
 	var items []textItem
-	var actual *string // 辞書の ActualText
+	var properties types.Dict // BDCに直接渡す辞書
+	nameCount := 0
 	inArray := false
-	operand := func(b []byte) {
-		if lastName == "ActualText" {
-			t := decodePDFString(b)
-			actual, lastName = &t, ""
-			return
-		}
-		items = append(items, textItem{str: b})
-	}
+	var source string
 	n := len(data)
 	for i := 0; i < n; {
 		c := data[i]
@@ -430,10 +457,19 @@ func scanContentText(data []byte, gs textState, onFont func(name string) *pdfFon
 			}
 		case c == '(':
 			s, next := readLiteralString(data, i)
-			operand(s)
+			items = append(items, textItem{str: s})
 			i = next
 		case c == '<':
 			if i+1 < n && data[i+1] == '<' {
+				if source == "" {
+					source = string(data)
+				}
+				rest := source[i:]
+				if obj, err := model.ParseObject(context.Background(), &rest, 0); err == nil {
+					properties, _ = obj.(types.Dict)
+					i = n - len(rest)
+					continue
+				}
 				i += 2
 				continue
 			}
@@ -442,7 +478,7 @@ func scanContentText(data []byte, gs textState, onFont func(name string) *pdfFon
 				i = n
 				continue
 			}
-			operand(decodeHexString(data[i+1 : i+j]))
+			items = append(items, textItem{str: decodeHexString(data[i+1 : i+j])})
 			i += j + 1
 		case c == '[':
 			inArray = true
@@ -456,7 +492,8 @@ func scanContentText(data []byte, gs textState, onFont func(name string) *pdfFon
 			for i < n && !isPDFSpace(data[i]) && !isPDFDelim(data[i]) {
 				i++
 			}
-			lastName = string(data[start:i])
+			lastName, _ = types.DecodeName(string(data[start:i]))
+			nameCount++
 		case isPDFDelim(c):
 			i++
 		default:
@@ -485,8 +522,14 @@ func scanContentText(data []byte, gs textState, onFont func(name string) *pdfFon
 						l.block(t)
 					}
 				}
-			case "BDC", "BMC":
+			case "BDC":
+				actual := actualText(nil, properties)
+				if properties == nil && nameCount >= 2 && onProperty != nil {
+					actual = onProperty(lastName)
+				}
 				l.beginMark(actual)
+			case "BMC":
+				l.beginMark(nil)
 			case "EMC":
 				l.endMark()
 			case "BI": // インライン画像は読み飛ばす
@@ -498,7 +541,8 @@ func scanContentText(data []byte, gs textState, onFont func(name string) *pdfFon
 			default:
 				l.operator(tok, nums, items)
 			}
-			nums, items, inArray, actual = nums[:0], items[:0], false, nil
+			nums, items, inArray, properties = nums[:0], items[:0], false, nil
+			lastName, nameCount = "", 0
 		}
 	}
 	return strings.TrimRight(l.sb.String(), "\n")
