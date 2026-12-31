@@ -2,11 +2,12 @@
 
 日本語プログラミング言語「なでしこ3」Go言語版（CLI: `gonako`, GUI: `gonako-gui`）を、公式Tapリポジトリ `kujirahand/homebrew-nadesiko3` に登録・更新する手順です。
 
-**Homebrewへの配信はコマンド化されています。**通常は手元で次の3コマンドを実行するだけで済みます
+**Homebrewへの配信はコマンド化されています。**通常は手元で次のコマンドを実行するだけで済みます
 （詳細は「0. 配信コマンド」）。何をしているかの内訳は1章以降に残してあります。
 
 ```bash
 just version-update 3.8.15   # バージョン番号を一括更新
+just gen-command-list       # 命令一覧を更新（差分もコミットする）
 just test                   # テスト
 just release                # 実行中のOS向けの成果物をビルド（Issue #150）
 # （全OS分を配信する場合）just release-darwin / release-windows / release-linux で release/ を揃える
@@ -22,7 +23,8 @@ just publish                # ドラフト作成 → 成果物アップロード
 Actions のランナーでビルドし、そのまま GitHub Releases へ届けられます。
 手元のマシンを巡回する従来の手順（0章以降）の代わりに使えます。
 
-1. 先に `just version-update X.Y.Z` のPRをマージし、master の版番号を上げておく
+1. 先に `just version-update X.Y.Z` と `just gen-command-list` の差分を含むPRをマージし、master の版番号と
+   命令一覧を更新しておく（Actions は命令一覧を再生成しない。詳細は [`release-scripts.md`](release-scripts.md) のステップ1）
 2. Actions タブ → Release → Run workflow で、version（版番号）と mode を指定して実行する
    - `build-only`: ビルドと成果物9件の検証だけ（リリースは作らない。動作確認用）
    - `draft`: ドラフトのリリースを作成して成果物をアップロードする

@@ -47,7 +47,8 @@
 手元で以下の順序でコマンドを実行します。
 
 ```text
-① バージョン更新 & テスト  (just version-update 3.8.15 && just test)
+① バージョン更新・命令一覧の更新 & テスト
+   (just version-update 3.8.15 && just gen-command-list && just test)
            │
 ② 手元ビルド確認            (just release / release-<OS>)
            │
@@ -56,18 +57,34 @@
 ④ 一括配信 (アトミック公開)  (just publish)
 ```
 
-### ステップ 1: バージョン番号の一括更新とテスト
+### ステップ 1: バージョン番号と命令一覧の更新、テスト
 
-バージョン番号を指定して、全関連ファイルを一括更新します。
+バージョン番号を指定して全関連ファイルを一括更新し、続けて命令一覧を再生成します。
 
 ```bash
 # 例: 3.8.15 へ更新
 just version-update 3.8.15
 
+# 命令一覧（command-list.json）を再生成し、差分を確認
+just gen-command-list
+git diff --stat -- internal/commanddoc/command-list.json cmd/gonako-gui/ui/command-list.json
+
 # ユニットテストとマニュアルテストの実行
 just test
 just doctest
 ```
+
+#### 命令一覧の更新（必須）
+
+命令一覧は、エディタの色分けと `gonako doc` に使う埋め込みデータです。更新を忘れると、
+追加した命令がどちらにも出ないまま配布されます（過去に52件の漏れがありました。Issue #664）。
+
+- **GitHub Actions の Release ワークフローは命令一覧を再生成しません。** コミット済みのファイルを
+  そのまま埋め込むので、必ずバージョン更新と同じPRに再生成した差分を含めてください。
+- 本家の説明文を参照するため、`./nadesiko3` にcloneがある状態で実行します。無いと説明やよみが欠けます。
+- 差分に「命令『○○』を実行します」という仮の説明が増えていたら、JSONは直接編集せず、
+  Goソースの命令の定義行に `// @説明 // @よみ` を書いて再生成します。
+- `internal/guilib` に定数を追加したときは、`internal/commanddoc/commanddoc_test.go` の定数名一覧にも追加します。
 
 `just release` と `just publish` は先に `just gen-manual` を実行し、命令一覧（`command-list.json`）と `manual/gonako-commands.db` を最新にします。DBは別リポジトリ（nadesiko3doc）の管理なので、`just publish` の後に `manual/` 側でコミット・pushしてください。
 
