@@ -9,6 +9,8 @@
 - GUIを提供するgonako-guiでは、WebViewとgonakoをシームレスに連携して、gonakoからWebViewを操作する
 - **バージョン番号の定義元は `internal/version/version.go` の1箇所のみ**。更新は必ず
   `just version-update X.Y.Z` で行う（リリース手順書も自動で揃う。インストーラーのフォールバック版は `just publish` が公開後に切り替える）
+- **リリース作業の前に、必ず [`docs/release-scripts.md`](docs/release-scripts.md) を確認する**。
+  特に命令一覧（`command-list.json`）の更新漏れが起きやすいので、`just gen-command-list` を実行して差分をコミットする
 
 ---
 

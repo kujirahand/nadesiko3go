@@ -47,7 +47,8 @@
 手元で以下の順序でコマンドを実行します。
 
 ```text
-① バージョン更新 & テスト  (just version-update 3.8.14 && just test)
+① バージョン更新・命令一覧の更新 & テスト
+   (just version-update 3.8.15 && just gen-command-list && just test)
            │
 ② 手元ビルド確認            (just release / release-<OS>)
            │
@@ -56,18 +57,34 @@
 ④ 一括配信 (アトミック公開)  (just publish)
 ```
 
-### ステップ 1: バージョン番号の一括更新とテスト
+### ステップ 1: バージョン番号と命令一覧の更新、テスト
 
-バージョン番号を指定して、全関連ファイルを一括更新します。
+バージョン番号を指定して全関連ファイルを一括更新し、続けて命令一覧を再生成します。
 
 ```bash
-# 例: 3.8.14 へ更新
-just version-update 3.8.14
+# 例: 3.8.15 へ更新
+just version-update 3.8.15
+
+# 命令一覧（command-list.json）を再生成し、差分を確認
+just gen-command-list
+git diff --stat -- internal/commanddoc/command-list.json cmd/gonako-gui/ui/command-list.json
 
 # ユニットテストとマニュアルテストの実行
 just test
 just doctest
 ```
+
+#### 命令一覧の更新（必須）
+
+命令一覧は、エディタの色分けと `gonako doc` に使う埋め込みデータです。更新を忘れると、
+追加した命令がどちらにも出ないまま配布されます（過去に52件の漏れがありました。Issue #664）。
+
+- **GitHub Actions の Release ワークフローは命令一覧を再生成しません。** コミット済みのファイルを
+  そのまま埋め込むので、必ずバージョン更新と同じPRに再生成した差分を含めてください。
+- 本家の説明文を参照するため、`./nadesiko3` にcloneがある状態で実行します。無いと説明やよみが欠けます。
+- 差分に「命令『○○』を実行します」という仮の説明が増えていたら、JSONは直接編集せず、
+  Goソースの命令の定義行に `// @説明 // @よみ` を書いて再生成します。
+- `internal/guilib` に定数を追加したときは、`internal/commanddoc/commanddoc_test.go` の定数名一覧にも追加します。
 
 `just release` と `just publish` は先に `just gen-manual` を実行し、命令一覧（`command-list.json`）と `manual/gonako-commands.db` を最新にします。DBは別リポジトリ（nadesiko3doc）の管理なので、`just publish` の後に `manual/` 側でコミット・pushしてください。
 
@@ -103,15 +120,15 @@ just release-linux
 
 | ファイル名 | 対象環境 | 形式 |
 |---|---|---|
-| `gonako-3.8.14-darwin-arm64.zip` | macOS (Apple Silicon) | CLIバイナリ |
-| `gonako-3.8.14-darwin-amd64.zip` | macOS (Intel) | CLIバイナリ |
-| `gonako-3.8.14-linux-amd64.zip` | Linux (x86_64) | CLIバイナリ |
-| `gonako-3.8.14-linux-arm64.zip` | Linux (aarch64) | CLIバイナリ |
-| `gonako-3.8.14-windows-amd64.zip` | Windows (x86_64) | CLIバイナリ（`gonako.exe`） |
-| `gonako-gui-3.8.14-darwin-arm64.app.zip` | macOS (Apple Silicon) | GUI App Bundle |
-| `gonako-gui-3.8.14-darwin-amd64.app.zip` | macOS (Intel) | GUI App Bundle |
-| `gonako-gui-3.8.14-windows-amd64.zip` | Windows (x86_64) | GUI exe（`gonako-gui.exe`） |
-| `gonako-gui-3.8.14-linux-amd64.zip` | Linux (x86_64) | GUI実行ファイル |
+| `gonako-3.8.15-darwin-arm64.zip` | macOS (Apple Silicon) | CLIバイナリ |
+| `gonako-3.8.15-darwin-amd64.zip` | macOS (Intel) | CLIバイナリ |
+| `gonako-3.8.15-linux-amd64.zip` | Linux (x86_64) | CLIバイナリ |
+| `gonako-3.8.15-linux-arm64.zip` | Linux (aarch64) | CLIバイナリ |
+| `gonako-3.8.15-windows-amd64.zip` | Windows (x86_64) | CLIバイナリ（`gonako.exe`） |
+| `gonako-gui-3.8.15-darwin-arm64.app.zip` | macOS (Apple Silicon) | GUI App Bundle |
+| `gonako-gui-3.8.15-darwin-amd64.app.zip` | macOS (Intel) | GUI App Bundle |
+| `gonako-gui-3.8.15-windows-amd64.zip` | Windows (x86_64) | GUI exe（`gonako-gui.exe`） |
+| `gonako-gui-3.8.15-linux-amd64.zip` | Linux (x86_64) | GUI実行ファイル |
 
 > **Note**: 先に手元ビルドを通すことで、クロスコンパイルエラーや環境要因によるビルド失敗時の不要なロールバックを防ぎます。
 
@@ -124,7 +141,7 @@ just release-linux
 
 ```bash
 just release-upload        # バージョンは internal/version/version.go から
-just release-upload 3.8.14  # バージョンを明示
+just release-upload 3.8.15  # バージョンを明示
 ```
 
 OSごとに別マシンでビルドする場合は、各マシンで `just release-<OS>` の後に
@@ -136,13 +153,13 @@ OSごとに別マシンでビルドする場合は、各マシンで `just relea
 バージョン更新の変更をコミットし、`master` ブランチへマージします。
 
 ```bash
-git checkout -b release-v3.8.14
+git checkout -b release-v3.8.15
 git add -A
-git commit -m "chore: release v3.8.14"
-git push -u origin release-v3.8.14
+git commit -m "chore: release v3.8.15"
+git push -u origin release-v3.8.15
 
 # PRを作成してマージ
-gh pr create --title "chore: release v3.8.14" --fill
+gh pr create --title "chore: release v3.8.15" --fill
 # （GitHub Webまたはgh pr mergeでmasterにマージ）
 
 # ローカルのmasterを最新に更新
@@ -158,7 +175,7 @@ git pull origin master
 just publish
 ```
 
-引数を省略した場合は `internal/version/version.go` の現在値が使われます（`just publish 3.8.14` のように明示指定も可能）。
+引数を省略した場合は `internal/version/version.go` の現在値が使われます（`just publish 3.8.15` のように明示指定も可能）。
 
 > **Note**: `just publish` は `release/` にあるローカルZIPをアップロードし、そのZIPから
 > HomebrewのSHA-256を算出します（`-local`）。そのため実行前に全OS分の成果物を `release/` に
@@ -216,14 +233,14 @@ just publish
 すでに GitHub Release が公開済みであれば、Tap の更新だけをやり直すことができます：
 
 ```bash
-just homebrew-update "3.8.14 -push"
+just homebrew-update "3.8.15 -push"
 ```
 
 ### Q. 手動で成果物をアップロード・公開したい
 何らかの理由でスクリプトを使わず手動で作業する場合は、以下の順序で実行してください：
 
 ```bash
-VERSION="3.8.14"
+VERSION="3.8.15"
 
 # 1. ドラフトとして作成（一般ユーザーから見えないようにする）
 gh release create "$VERSION" --draft --title "v$VERSION" --notes "Release $VERSION"
@@ -245,7 +262,7 @@ go run ./scripts/version-update.go --stable "$VERSION"
 アップロード途中で中断した場合など、ドラフトリリースを削除してやり直すには：
 
 ```bash
-gh release delete 3.8.14 --yes
+gh release delete 3.8.15 --yes
 ```
 
 ---

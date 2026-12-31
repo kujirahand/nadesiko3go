@@ -62,6 +62,7 @@ func TestCommandsCoverRuntimeConsts(t *testing.T) {
 	for _, name := range []string{
 		"ドロップファイル", "フォーム値", "フォームチェック", "DOM親要素",
 		"DOMスキン", "DOMスキン辞書", "DOM部品オプション", "母艦",
+		"マウスX", "マウスY", "マウスホイール値", "押ボタン",
 	} {
 		expected[name] = "const"
 	}

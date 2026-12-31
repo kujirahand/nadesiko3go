@@ -47,27 +47,27 @@ func parseBusinessDate(s string, loc *time.Location, limitYear bool) (time.Time,
 }
 
 func businessDateImpls(m map[string]Impl) {
-	m["営業日"] = func(ctx Context, a []value.Value) (value.Value, error) {
+	m["営業日"] = func(ctx Context, a []value.Value) (value.Value, error) { // @日付Aが営業日(土日・日本の祝日以外)かどうかを真偽値で返す(2016〜2099年) // @えいぎょうび
 		t, err := parseBusinessDate(str(a, 0), ctx.Now().Location(), true)
 		if err != nil {
 			return value.Undefined(), err
 		}
 		return value.Bool(isBusinessDay(t)), nil
 	}
-	m["祝日"] = func(ctx Context, a []value.Value) (value.Value, error) {
+	m["祝日"] = func(ctx Context, a []value.Value) (value.Value, error) { // @日付Aが日本の祝日(振替休日・国民の休日を含む)かどうかを真偽値で返す(2016〜2099年) // @しゅくじつ
 		t, err := parseBusinessDate(str(a, 0), ctx.Now().Location(), true)
 		if err != nil {
 			return value.Undefined(), err
 		}
 		return value.Bool(isJapaneseHoliday(t)), nil
 	}
-	m["営業日加算"] = func(ctx Context, a []value.Value) (value.Value, error) {
+	m["営業日加算"] = func(ctx Context, a []value.Value) (value.Value, error) { // @日付AのB営業日後の日付を「YYYY/MM/DD」形式で返す // @えいぎょうびかさん
 		return addBusinessDays(ctx, str(a, 0), value.ToNumber(Arg(a, 1)), 1)
 	}
-	m["営業日減算"] = func(ctx Context, a []value.Value) (value.Value, error) {
+	m["営業日減算"] = func(ctx Context, a []value.Value) (value.Value, error) { // @日付AのB営業日前の日付を「YYYY/MM/DD」形式で返す // @えいぎょうびげんさん
 		return addBusinessDays(ctx, str(a, 0), value.ToNumber(Arg(a, 1)), -1)
 	}
-	m["月末取得"] = func(ctx Context, a []value.Value) (value.Value, error) {
+	m["月末取得"] = func(ctx Context, a []value.Value) (value.Value, error) { // @日付Aが属する月の末日を「YYYY/MM/DD」形式で返す // @げつまつしゅとく
 		t, err := parseBusinessDate(str(a, 0), ctx.Now().Location(), false)
 		if err != nil {
 			return value.Undefined(), err
@@ -76,7 +76,7 @@ func businessDateImpls(m map[string]Impl) {
 		last := time.Date(t.Year(), t.Month()+1, 0, 0, 0, 0, 0, t.Location())
 		return value.String(last.Format(businessDateLayout)), nil
 	}
-	m["祝日一覧取得"] = func(_ Context, a []value.Value) (value.Value, error) {
+	m["祝日一覧取得"] = func(_ Context, a []value.Value) (value.Value, error) { // @A年(2016〜2099)の日本の祝日を「YYYY/MM/DD」形式の配列で返す // @しゅくじついちらんしゅとく
 		y := value.ToNumber(Arg(a, 0))
 		if math.IsNaN(y) || math.IsInf(y, 0) || y != math.Trunc(y) || y < holidayMinYear || y > holidayMaxYear {
 			return value.Undefined(), fmt.Errorf("『祝日一覧取得』の年は%d〜%dの整数で指定してください", holidayMinYear, holidayMaxYear)

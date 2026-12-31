@@ -263,12 +263,12 @@ go run ./benchmark/runner.go  # 測定してbenchmark/README.mdを再生成
 ## 開発
 
 必要なGoバージョンとSQLiteドライバは`go.mod`で固定しています。
-現在はGo 1.27.0、`modernc.org/sqlite` v1.64.0です。Go 1.21以降を導入済みで
-`GOTOOLCHAIN=auto`なら、リポジトリ内で`go`を実行した際にGo 1.27.0が
+現在はGo 1.26.12（`toolchain`行）、`modernc.org/sqlite` v1.64.0です。Go 1.21以降を導入済みで
+`GOTOOLCHAIN=auto`なら、リポジトリ内で`go`を実行した際にGo 1.26.12以降が
 自動取得・選択されます。
 
 ```bash
-go version          # go version go1.27.0 ... を確認
+go version          # go1.26.12 以降であることを確認
 just test           # テスト
 just doctest        # manualとtestdata/doctestのサンプルを実行
 just sync-compat    # 本家の差分fixtureをGo側へ同期
@@ -279,7 +279,7 @@ just compat-check   # 本家のoracleと照合して通過率を出す
 将来、GoとSQLiteを新しい確定版へ更新する場合は、バージョンを明示して実行します。
 
 ```bash
-go get go@1.27.0
+go get toolchain@go1.26.12
 go get modernc.org/sqlite@v1.64.0
 go mod tidy
 go test ./...
